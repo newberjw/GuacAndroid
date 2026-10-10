@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
-    [string[]]$Classes=@('ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
+    [ValidateSet('PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [string[]]$Classes=@('PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )
 $ErrorActionPreference='Stop'

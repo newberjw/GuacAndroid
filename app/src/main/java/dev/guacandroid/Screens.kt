@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
                         TextButton(onClick={edit=profile;editing=true}){Text("Edit")}
                         TextButton(onClick={model.delete(profile)}){Text("Delete")}
                     }
+                    if(model.hasSavedPassword(profile))TextButton(onClick={model.forgetPassword(profile)}){Text("Forget saved password")}
                     if(profile.url.startsWith("https://"))TextButton(onClick={model.forgetCloudflare(profile)}){Text("Forget Cloudflare sign-in")}
                 }}
             }
@@ -77,7 +78,7 @@ import androidx.compose.ui.unit.dp
         OutlinedTextField(url,{url=it},label={Text("Guacamole base URL")},placeholder={Text("https://desktop.example.com/guacamole/")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),modifier=Modifier.fillMaxWidth())
         Text("Use the server's base URL, including any port and deployment path.",style=MaterialTheme.typography.bodySmall)
         OutlinedTextField(username,{username=it},label={Text("Remembered username (optional)")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        Text("Passwords and Guacamole tokens stay in memory. Cloudflare authorization is encrypted on this device until expiry or sign-out.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Guacamole passwords can optionally be saved with device encryption on the sign-in screen. Tokens stay in memory. Cloudflare authorization is encrypted until expiry or sign-out.",color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(BuildConfig.DEBUG)Text("Emulator testing: HTTP is permitted only for 10.0.2.2. Release builds require HTTPS.",style=MaterialTheme.typography.bodySmall)
         if(error.isNotEmpty())Message(error)
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -134,13 +135,24 @@ import androidx.compose.ui.unit.dp
             "error" -> OutlinedButton(onClick={model.checkGateway()}){Text("Check access again")}
             else -> {
                 if(model.gateState=="ready")Text("Cloudflare access verified · remembered until expiry or sign-out",color=MaterialTheme.colorScheme.primary)
-                OutlinedTextField(username,{username=it},label={Text("Guacamole username")},singleLine=true,enabled=!model.busy,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(username,{username=it;password="";model.loginUsernameChanged(it)},label={Text("Guacamole username")},singleLine=true,enabled=!model.busy,modifier=Modifier.fillMaxWidth())
                 OutlinedTextField(password,{password=it},label={Text("Password")},singleLine=true,enabled=!model.busy,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked=model.rememberPassword,onCheckedChange={model.chooseRememberPassword(it)},enabled=!model.busy)
+                    Text("Remember password on this device",modifier=Modifier.weight(1f))
+                }
+                Text("Optional encrypted storage also remembers this username. Never used for a different server or username.",style=MaterialTheme.typography.bodySmall)
+                if(model.savedPasswordAvailable) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick={model.signInWithSavedPassword()},enabled=!model.busy){Text("Use saved password")}
+                        TextButton(onClick={password="";model.forgetPassword(profile)},enabled=!model.busy){Text("Forget password")}
+                    }
+                }
                 Text("Use your Guacamole account. Missing remote login details are requested separately when the server needs them.",color=MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick={
                     if(requiresLocal&&!hasLocalPermission())permission.launch(localPermission)
                     else {val secret=password;password="";model.login(username,secret)}
-                },enabled=!model.busy&&username.isNotBlank()&&password.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text(if(model.busy)"Authenticating…" else "Sign in")}
+                },enabled=!model.busy&&username.isNotBlank()&&password.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text(if(model.automaticLogin)"Signing in with saved password…" else if(model.busy)"Authenticating…" else "Sign in")}
                 if(model.busy)CircularProgressIndicator(Modifier.size(28.dp))
                 if(model.gateState=="ready")TextButton(onClick={password="";model.checkGateway(true)},enabled=!model.busy){Text("Sign in to Cloudflare again")}
             }

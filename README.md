@@ -6,13 +6,13 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Preparation status:** 1.0.0 is the proposed initial release. This local source candidate is awaiting owner license/signing approval and final phone verification. No public release is asserted. See [release checklist](RELEASE_CHECKLIST.md).
+**Maintenance status:** 1.0.1 updates the existing 1.0.0 application. The patch is pending owner phone acceptance and publication approval. See [maintenance validation](docs/MAINTENANCE-1.0.1.md).
 
 ## Install
 
 The intended public download is a signed APK in this project's Releases section. Download only from the repository identified by the maintainer and compare its SHA-256 checksum with the release notes. Android may ask you to allow installation from the browser or file manager you used; no Android Studio, ADB or companion app is needed. Turn that installer permission off again when finished if desired.
 
-Unsigned APKs and artifacts marked NOT-FOR-DISTRIBUTION are not public releases. No permanent public signing key has yet been approved. See [signing and migration](docs/SIGNING.md) before updating from a development installation.
+Install the signed patch as an **update**; do not uninstall the existing app. Package and signing certificate must match the installed release. Unsigned and isolated verification artifacts are not update installers. See [signing compatibility](docs/SIGNING.md).
 
 Requires Android 8.0 (API 26) or later, an up-to-date Android System WebView, and an HTTPS Guacamole server with a trusted certificate and working WebSocket proxying. All four Android ABIs are included (ARM64, ARMv7, x86_64 and x86); no emulator-only architecture restriction. LAN access on Android 17 may require its local-network permission.
 
@@ -20,11 +20,11 @@ Requires Android 8.0 (API 26) or later, an up-to-date Android System WebView, an
 
 1. Add a server profile, such as `https://guacamole.example.com:8443/remote/`. Include the complete deployment path.
 2. If Cloudflare Access protects the server, use Continue in browser, complete the provider's sign-in and approval, then return to the app.
-3. Enter your Guacamole username and password. Passwords and Guacamole tokens are not saved across app process restarts.
+3. Enter your Guacamole username and password. Optionally enable **Remember password on this device** to save it with Android Keystore encryption after successful authentication and sign in automatically next time. It is off by default. Forget is available on the login/profile screens. Account tokens remain memory-only. Extra server/Cloudflare authentication requirements still apply.
 4. Select a computer. Folders and multiple data sources are combined without a database-selection screen.
 5. Open the floating menu for Mouse, Keys, Display, Session and Clip controls. Drag the menu button when it is in the way.
 
-Disconnect closes the remote tunnel and returns to authenticated Connections. Log out ends the app's Guacamole account session and clears its remembered Cloudflare grant. It does not sign the external browser out of unrelated sessions.
+Disconnect closes the remote tunnel and returns to authenticated Connections. Log out ends the app's Guacamole account session and clears its remembered Cloudflare grant. It retains any optionally saved Guacamole password, but does not immediately sign back in. It does not sign the external browser out of unrelated sessions.
 
 ## Controls
 

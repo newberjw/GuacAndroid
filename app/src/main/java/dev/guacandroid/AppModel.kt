@@ -65,14 +65,71 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var accessAttempt: AccessAttempt? = null
     private var gateGeneration = 0
     private var gateJob: Job? = null
+    internal val passwords = SavedPasswordStore(app)
+    var rememberPassword by mutableStateOf(selected?.let{passwords.contains(it)} ?: false); private set
+    var savedPasswordAvailable by mutableStateOf(rememberPassword); private set
+    var automaticLogin by mutableStateOf(false); private set
+    private var autoAttempted = false
+    private var passwordStoreVersion by mutableIntStateOf(0)
+    fun hasSavedPassword(profile:ServerProfile):Boolean { passwordStoreVersion; return passwords.contains(profile) }
     init { if(selected!=null)checkGateway() }
 
+    private fun passwordState() {
+        passwordStoreVersion++
+        savedPasswordAvailable = selected?.let{passwords.contains(it)} ?: false
+        rememberPassword = savedPasswordAvailable
+    }
+    fun chooseRememberPassword(value:Boolean) {
+        if(value)rememberPassword=true
+        else selected?.let{forgetPassword(it)} ?: run {rememberPassword=false}
+    }
+    fun forgetPassword(profile:ServerProfile) {
+        if(runCatching{passwords.remove(profile)}.isFailure){message="Could not confirm password removal. Try again before leaving the app.";return}
+        passwordStoreVersion++
+        if(selected?.id==profile.id){savedPasswordAvailable=false;rememberPassword=false;autoAttempted=true}
+        message="Saved Guacamole password removed from this device."
+    }
+    fun loginUsernameChanged(value:String) {
+        autoAttempted=true
+        selected?.takeIf{it.username!=value && passwords.contains(it)}?.let{forgetPassword(it)}
+    }
+    fun signInWithSavedPassword() { tryAutomaticLogin(explicit=true) }
+    private fun tryAutomaticLogin(explicit:Boolean=false) {
+        val profile=selected ?: return
+        if(session!=null || busy || gateState !in setOf("none","ready") || (!explicit && autoAttempted))return
+        autoAttempted=true
+        if(!passwords.automaticAllowed(profile)) {
+            if(passwords.contains(profile))message="Saved credentials need updating. Enter your Guacamole password to sign in again."
+            return
+        }
+        val epoch=++generation
+        busy=true;automaticLogin=true
+        operation=viewModelScope.launch {
+            var secret:CharArray?=null
+            try {
+                secret=withContext(Dispatchers.IO){passwords.load(profile)}
+                if(epoch!=generation || selected!=profile)return@launch
+                busy=false;automaticLogin=false
+                if(secret!=null)login(profile.username,String(secret),fromSaved=true)
+                else passwordState()
+            } catch(e:CancellationException){throw e}
+            catch(_:Exception) {if(epoch==generation){passwordState();message="Saved password is unavailable. Enter it again to continue."}}
+            finally {secret?.fill('\u0000');if(epoch==generation){busy=false;automaticLogin=false}}
+        }
+    }
+
     fun save(profile: ServerProfile) {
-        profiles.find{it.id==profile.id&&it.url!=profile.url}?.let{forgetCloudflare(it)}
+        profiles.find{it.id==profile.id}?.let{old->
+            if(old.url!=profile.url)forgetCloudflare(old)
+            if(old.url!=profile.url || old.username!=profile.username) {
+                if(runCatching{passwords.remove(old)}.isFailure){message="Could not remove the old saved password. Profile was not changed.";return}
+            }
+        }
         profiles = profiles.filterNot { it.id == profile.id } + profile
         store.write(profiles)
+        if(selected?.id==profile.id && selected!=profile){++generation;busy=false;automaticLogin=false;selected=profile;autoAttempted=true;passwordState()}
     }
-    fun delete(profile: ServerProfile) { forgetCloudflare(profile); profiles = profiles.filterNot { it.id == profile.id }; store.write(profiles) }
+    fun delete(profile: ServerProfile) { if(runCatching{passwords.remove(profile)}.isFailure){message="Could not remove the saved password. Profile was not deleted.";return}; if(selected?.id==profile.id){++generation;selected=null;store.selectedId=null}; forgetCloudflare(profile); profiles = profiles.filterNot { it.id == profile.id }; store.write(profiles) }
     fun forgetCloudflare(profile:ServerProfile) {
         runCatching{accessStore.remove(ServerAddress.parse(profile.url,BuildConfig.DEBUG))}
         message="Remembered Cloudflare authorization removed for this server."
@@ -80,7 +137,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun select(profile: ServerProfile) {
         // Selecting a login profile is never a remote-disconnect or account-reset operation.
         if(session!=null)return
-        clearGateway(); selected = profile; message = ""; challenge = emptyList()
+        ++generation;busy=false;automaticLogin=false; clearGateway(); selected = profile; message = ""; challenge = emptyList(); autoAttempted=false; passwordState()
         if(profiles.any{it.id==profile.id})store.selectedId=profile.id
         recordNavigation("Profile selected")
         checkGateway()
@@ -103,6 +160,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if(epoch == gateGeneration) {
                     accessInfo=result.first;accessGrant=result.second
                     gateState=if(result.first==null)"none" else if(result.second!=null)"ready" else "required"
+                    tryAutomaticLogin()
                 } else result.second?.close()
             } catch(e: Exception) {
                 if(epoch == gateGeneration) { gateState = "error"; message = safeError(e) }
@@ -140,7 +198,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if(epoch == gateGeneration) {
                     accessGrant = grant; gateState = "ready"
                     val remembered=withContext(Dispatchers.IO){runCatching{accessStore.save(info.server,grant,storageRevision)}.isSuccess}
-                    if(epoch==gateGeneration)message=if(remembered)"" else "Cloudflare works for this run, but protected storage was unavailable. It will not be remembered."
+                    if(epoch==gateGeneration){message=if(remembered)"" else "Cloudflare works for this run, but protected storage was unavailable. It will not be remembered."; tryAutomaticLogin()}
                 }
                 else grant.close()
             } catch(e: Exception) {
@@ -160,13 +218,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
     fun backToServers() {
         if(session!=null){recordNavigation("Ignored login-back with active account");return}
-        clearGateway(); selected = null; store.selectedId=null; message = ""
+        ++generation; clearGateway(); selected = null; store.selectedId=null; message = ""; autoAttempted=true; passwordState()
         recordNavigation("Login back to profiles")
     }
-    fun login(username: String, password: String) {
+    fun login(username: String, password: String, fromSaved:Boolean=false) {
         if (busy || session != null || gateState !in setOf("none", "ready")) return
         val profile = selected ?: return
         val epoch = ++generation
+        val savePassword=rememberPassword
+        val passwordRevision=passwords.revision(profile)
+        autoAttempted=true;automaticLogin=fromSaved
         busy = true; message = ""; challenge = emptyList()
         operation = viewModelScope.launch {
             try {
@@ -174,21 +235,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if (epoch != generation) { withContext(Dispatchers.IO) { runCatching { api.logout(auth) } }; return@launch }
                 session = auth
                 recordNavigation("Authentication accepted")
+                var storageWarning=""
+                if(savePassword && profiles.any{it.id==profile.id}) {
+                    val remembered=profile.copy(username=username)
+                    val stored=withContext(Dispatchers.IO){runCatching{passwords.save(remembered,password,passwordRevision)}.getOrDefault(false)}
+                    if(epoch!=generation)return@launch
+                    if(stored){profiles=profiles.map{if(it.id==profile.id)remembered else it};store.write(profiles);selected=remembered}
+                    else storageWarning="Signed in, but the password could not be saved securely."
+                    passwordState()
+                }
                 loadFolders(auth)
+                if(epoch==generation && storageWarning.isNotEmpty())message=listOf(message,storageWarning).filter{it.isNotEmpty()}.joinToString("\n")
             } catch (e: Exception) {
                 if (epoch == generation) {
                     message = safeError(e); if (e is ApiFailure) challenge = e.expected
+                    if(fromSaved && e is ApiFailure && (e.kind in setOf("INVALID_CREDENTIALS","INSUFFICIENT_CREDENTIALS") || (e.status in setOf(401,403) && e.kind!="ACCESS_GATEWAY"))) {
+                        runCatching{passwords.pauseAutomatic(profile)}
+                        message="Saved credentials need updating or additional authentication. Enter your password to try again.\n"+safeError(e)
+                    }
                     if(e is ApiFailure && e.kind=="ACCESS_GATEWAY") {
+                        if(fromSaved)autoAttempted=false // Browser approval is a new explicit opportunity, not an automatic retry loop.
                         accessStore.remove(ServerAddress.parse(profile.url,BuildConfig.DEBUG));accessGrant?.close();accessGrant=null;gateState="required"
                     }
                 }
-            } finally { if (epoch == generation) busy = false }
+            } finally { if (epoch == generation) {busy = false;automaticLogin=false} }
         }
     }
     private var checkingSession: LoginSession? = null
     private fun invalidate(auth:LoginSession,error:Throwable) {
         if(session !== auth || !SessionFailure.invalidates(error))return
-        ++generation
+        ++generation;autoAttempted=true;automaticLogin=false
         remote=null;session=null;folders=emptyList();challenge=emptyList();busy=false
         recordNavigation("Authentication invalidated")
         if((error is ApiFailure && error.kind=="ACCESS_GATEWAY") || (error is AccessFailure && error.reauthenticate)) {
@@ -249,10 +325,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val auth = session
         selected?.let {runCatching{accessStore.remove(ServerAddress.parse(it.url,BuildConfig.DEBUG))}}
         clearGateway(closeGrant = auth == null)
-        ++generation
+        ++generation;autoAttempted=true;automaticLogin=false
         remote = null; session = null; folders = emptyList(); challenge = emptyList(); selected = null
         store.selectedId=null
-        busy = false; message = ""
+        busy = false; message = "";passwordState()
         recordNavigation("Explicit account logout")
         // A login already in flight may still finish; its generation check revokes the resulting token.
         if (auth != null) viewModelScope.launch {

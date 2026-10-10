@@ -14,7 +14,7 @@ function environment() {
     ctx.clearTimeout=id=>timers.delete(id);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
-    for(const name of ['viewport','keys','audio'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
+    for(const name of ['viewport','keys','audio','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
     function advance(ms){time+=ms;for(const [id,t] of timers){if(t.at<=time){timers.delete(id);t.f();}}}
     function element(width=1000,height=800){const handlers={};return {get offsetWidth(){return parseFloat(this.style.width)||width;},get offsetHeight(){return parseFloat(this.style.height)||height;},offsetLeft:0,offsetTop:0,offsetParent:ctx.document.body,style:{},addEventListener(n,f,capture=false){(handlers[n]??=[]).push({f,capture});},dispatch(n,touches){const e={touches,preventDefault(){},stopPropagation(){}};(handlers[n]||[]).slice().sort((a,b)=>Number(b.capture)-Number(a.capture)).forEach(({f})=>f(e));}};}
     return {G:ctx.Guacamole,advance,element,ctx};
@@ -72,7 +72,7 @@ function sessionFixture() {
     ctx.addEventListener=(name,handler)=>events[name]=handler;
     ctx.GuacBridge={postMessage:raw=>messages.push(JSON.parse(raw))};
     ctx.btoa=value=>Buffer.from(value,'binary').toString('base64');
-    const display={getWidth:()=>1000,getHeight:()=>800,getElement:()=>element(),scale(){},showCursor(){}};
+    const display={getWidth:()=>1000,getHeight:()=>800,getElement:()=>element(),scale(){},showCursor(){},flush(done){done();}};
     let tunnel,client,opens=0,mouseEvents=0;const mouseStates=[];
     G.WebSocketTunnel=function(){tunnel=this;};
     G.Client=function(){
@@ -81,7 +81,7 @@ function sessionFixture() {
         this.sendKeyEvent=(down,key)=>keys.push([down,key]);
         this.sendMouseState=state=>{mouseEvents++;mouseStates.push({...state});};
         this.sendSize=(w,h)=>sizes.push([w,h]);
-        this.connect=()=>{opens++;this.onstatechange(3);display.onresize();};
+        this.connect=()=>{opens++;this.onstatechange(3);display.onresize();this.onsync?.();};
         this.createArgumentValueStream=(mime,name)=>{
             const entry={mime,name,text:'',ended:false};argumentsSent.push(entry);
             return {sendBlob:value=>entry.text+=Buffer.from(value,'base64').toString('utf8'),sendEnd:()=>entry.ended=true};

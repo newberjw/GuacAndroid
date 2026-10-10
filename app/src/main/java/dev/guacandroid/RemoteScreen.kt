@@ -63,12 +63,14 @@ import kotlin.math.roundToInt
     var diagnosticsCopied by remember(attempt){mutableStateOf(false)}
     var audioEnabled by remember{mutableStateOf(preferences.getBoolean("remote-audio",true))}
     var audioStatus by remember(attempt){mutableStateOf("Waiting for a remote audio stream") }
+    val callbackAttempt=attempt
     val controller=remember(connection,attempt){RemoteController(activity,model.api,auth,connection,desktop,modifierMode){j->
+        if(ending || attempt!=callbackAttempt || model.remoteEpoch!=remoteEpoch || model.remote!==connection || model.session!==auth)return@RemoteController
         when(j.optString("type")) {
             "status"->{
                 val next=j.optString("state");val previousError=status=="error"
-                if(!previousError||next=="connected")status=next
-                if(next=="connected")detail=""
+                if(!previousError)status=next
+                if(next=="connected"&&!previousError)detail=""
                 if(j.optString("message").isNotEmpty()&&(!previousError||detail.isEmpty()))detail=j.optString("message")
                 if(next in setOf("error","disconnected"))requiredFields=emptyList()
                 if(next=="error" && j.optInt("code") in setOf(0x301,0x303))model.checkSession(auth)

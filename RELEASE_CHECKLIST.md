@@ -1,3 +1,17 @@
+# Maintenance 1.0.1 — stop before publication
+
+- [x] Preserve owner-identified 1.0.0 baseline in the original checkout/APK and a recoverable Git checkpoint.
+- [x] Keep package and original certificate; raise versionCode 9 to 10.
+- [x] Build release, run unit/JavaScript/lint/emulator checks and verify the actual in-place upgrade.
+- [x] Document optional encrypted passwords, automatic-login behavior, and limitations.
+- [x] Prepare draft release notes and the signed patch APK without publishing.
+- [ ] Owner tests the phone update, existing data, loading overlay, password saving/forgetting and explicit logout.
+- [ ] Owner authorizes publication and identifies the existing remote/release destination if not configured locally.
+
+See [maintenance results](docs/MAINTENANCE-1.0.1.md). Existing license/attribution files remain unchanged. The local checkout has no Git remote; old preparation notes below are historical, not evidence that the owner has not released the app elsewhere.
+
+---
+
 # Initial release gate — not authorized for publication
 
 - [ ] Owner approves version 1.0.0 / monotonically increasing versionCode 9 and future `v1.0.0` tag. No release tag exists yet.

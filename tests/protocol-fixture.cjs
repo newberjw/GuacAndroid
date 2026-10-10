@@ -5,12 +5,14 @@ const ctx={Uint8Array,ArrayBuffer,navigator:{},document:{}};ctx.window=ctx;vm.cr
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
 const G=ctx.Guacamole,sockets=new Set(),geometryMode=process.argv.includes('--geometry');
 const tokens=new Set();
-const state={opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
+const state={authMode:"normal",loginAttempts:0,opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
 const remember=(list,value)=>{list.push(value);if(list.length>300)list.shift();};
 function instruction(...parts){return G.Parser.toInstruction(parts.map(String));}
 function frame(text){const data=Buffer.from(text),head=data.length<126?Buffer.from([0x81,data.length]):Buffer.from([0x81,126,data.length>>8,data.length&255]);return Buffer.concat([head,data]);}
 const handler=(req,res)=>{
   const url=new URL(req.url,'http://fixture');res.setHeader('Content-Type','application/json');
+  if(url.pathname.startsWith('/fixture/auth-mode/')&&req.method==='POST'){state.authMode=url.pathname.split('/').pop();res.end('{}');return;}
+  if(url.pathname==='/fixture/require'&&req.method==='POST'){for(const s of sockets)s.requireCredentials?.();res.end('{}');return;}
   if(req.method==='HEAD'&&url.pathname==='/'){res.end();return;}
   if(url.pathname==='/fixture/tone'&&req.method==='POST'){state.toneRequests++;for(const s of sockets)s.tone?.();res.end('{}');return;}
   if(url.pathname==='/fixture/reset'&&req.method==='POST'){state.resizes=[];state.mouse=[];state.keys=[];res.end('{}');return;}
@@ -20,7 +22,11 @@ const handler=(req,res)=>{
   if(req.method==='HEAD'&&url.pathname==='/api/session'){res.writeHead(tokens.has(url.searchParams.get('token'))?200:403);res.end();return;}
   if(req.method==='DELETE'){state.logouts++;tokens.delete(decodeURIComponent(url.pathname.split('/').pop()));res.writeHead(204);res.end();return;}
   if(url.pathname.endsWith('/api/tokens')){
-    let body='';req.on('data',data=>{body+=data;if(body.length>8192)req.destroy();});
+    state.loginAttempts++;
+    if(state.authMode==='unavailable'){req.socket.destroy();return;}
+    if(state.authMode==='invalid'){res.writeHead(403);res.end(JSON.stringify({type:'INVALID_CREDENTIALS'}));return;}
+    if(state.authMode==='mfa'){res.writeHead(403);res.end(JSON.stringify({type:'INSUFFICIENT_CREDENTIALS',expected:[{name:'otp',type:'TEXT'}]}));return;}
+    let body='';req.on('data' ,data=>{body+=data;if(body.length>8192)req.destroy();});
     req.on('end',()=>{const form=new URLSearchParams(body);
       if(form.get('username')!=='fixture-user'||form.get('password')!=='fixture-password'){res.writeHead(403);res.end(JSON.stringify({type:'INVALID_CREDENTIALS'}));return;}
       state.logins++;state.expired=false;const token='fixture-token-'+state.logins;tokens.add(token);
@@ -47,6 +53,7 @@ server.on('upgrade',(req,socket)=>{
   const url=new URL(req.url,'http://fixture');state.audioFormats=url.searchParams.getAll('GUAC_AUDIO');state.lastConnection={source:url.searchParams.get('GUAC_DATA_SOURCE'),id:url.searchParams.get('GUAC_ID')};let width=Number(url.searchParams.get('GUAC_WIDTH')),height=Number(url.searchParams.get('GUAC_HEIGHT'));
   const parser=new G.Parser(),streams=new Map(),credentials={};let authenticated=false,buffer=Buffer.alloc(0);
   const send=(...parts)=>socket.write(frame(instruction(...parts)));
+  socket.requireCredentials=()=>{authenticated=false;credentials.username=credentials.password='';send('required','username','password');};
   socket.tone=()=>{if(!state.audioFormats.includes('audio/L16'))return;
     send('audio',31,'audio/L16;rate=44100,channels=1');
     const pcm=Buffer.alloc(4410*2);for(let i=0;i<4410;i++)pcm.writeInt16LE(Math.round(1200*Math.sin(i*2*Math.PI*440/44100)),i*2);

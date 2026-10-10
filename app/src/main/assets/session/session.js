@@ -42,9 +42,11 @@
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
     function publish(state, message = '', code = 0) { post('status', {state, message, code}); }
+    const progress=new GuacProgress(publish,()=>{release();client.disconnect();});
+    client.onsync=()=>{const ticket=progress.epoch;display.flush(()=>progress.frame(ticket,display.getWidth(),display.getHeight()));};
     client.onstatechange = state => {
         connected = state === 3;
-        publish(['idle','connecting','waiting','connected','disconnecting','disconnected'][state] || 'unknown');
+        progress.state(state);
         if(connected) { audio.start();required=[]; post('requiredDone'); queueSize(); }
         if(state >= 4) { audio.close();release(); required=[]; clearTimeout(resizeTimer); clearTimeout(resizeCheck); post('requiredDone'); }
     };
@@ -64,15 +66,15 @@
         };
         return (messages[code] || 'The Guacamole session ended with an error.') + ` (status ${code})`;
     }
-    client.onerror = error => {release();publish('error', statusMessage(error.code), error.code);};
-    tunnel.onerror = error => {release();publish('error', statusMessage(error.code), error.code);};
+    client.onerror = error => {release();progress.fail(statusMessage(error.code), error.code);};
+    tunnel.onerror = error => {release();progress.fail(statusMessage(error.code), error.code);};
     tunnel.onstatechange = state => {
-        if (state === Guacamole.Tunnel.State.UNSTABLE) publish('unstable', 'Waiting for the network…');
-        else if(state === Guacamole.Tunnel.State.OPEN && connected) publish('connected');
+        if (state === Guacamole.Tunnel.State.UNSTABLE) progress.unstable();
+        else if(state === Guacamole.Tunnel.State.OPEN && connected) progress.recovered();
     };
     client.onrequired = fields => {
         required = fields.slice(0,16);
-        release(); publish('credentials', 'Remote sign-in is required.');
+        release(); progress.credentials();
         post('required', {fields:required});
     };
     function viewportSize() {
@@ -322,10 +324,10 @@
             case 'arguments': {
                 const values=command.values || {}, names=required.slice();
                 if(!names.length || names.some(n=>!['username','password','domain'].includes(n) || typeof values[n] !== 'string' || values[n].length>4096)) break;
-                required=[]; post('requiredDone'); publish('waiting','Completing remote sign-in…');
+                required=[]; post('requiredDone'); progress.wait('Waiting for the remote display…');
                 names.forEach(name=>{
                     const writer=new Guacamole.StringWriter(client.createArgumentValueStream('text/plain',name));
-                    writer.onack=status=>{if(status.isError()) publish('error',`Remote sign-in fields were rejected (status ${status.code}).`,status.code);};
+                    writer.onack=status=>{if(status.isError()) progress.fail(`Remote sign-in fields were rejected (status ${status.code}).`,status.code);};
                     writer.sendText(values[name]); writer.sendEnd(); delete values[name];
                 });
                 break;

@@ -11,7 +11,7 @@ try {
     if($Action -in @('Check','Candidate')){
         Run-Gradle @('assembleDebug','testDebugUnitTest','lintDebug','assembleRelease','lintRelease','releaseDependencyInventory')
         Run-Gradle @('-PtestBuildType=release','testReleaseUnitTest')
-        & node --test tests/input.test.cjs tests/viewport.test.cjs tests/audio.test.cjs
+        & node --test tests/input.test.cjs tests/viewport.test.cjs tests/audio.test.cjs tests/progress.test.cjs
         if($LASTEXITCODE -ne 0){throw 'JavaScript tests failed'}
     }
     if($Action -eq 'Candidate'){
@@ -20,7 +20,7 @@ try {
         & python tools/verify-apk.py $source
         if($LASTEXITCODE -ne 0){throw 'Artifact checks failed'}
         New-Item -ItemType Directory -Path dist -Force | Out-Null
-        $target='dist/GuacAndroid-1.0.0-unsigned-NOT-FOR-DISTRIBUTION.apk'
+        $target='dist/GuacAndroid-1.0.1-unsigned-NOT-FOR-DISTRIBUTION.apk'
         Copy-Item -LiteralPath $source -Destination $target -Force
         (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash+'  '+(Split-Path $target -Leaf) | Set-Content "$target.sha256"
         Write-Output $target

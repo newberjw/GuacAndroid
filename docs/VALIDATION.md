@@ -1,3 +1,5 @@
+Current patch results: [1.0.1 maintenance validation](MAINTENANCE-1.0.1.md). The initial-release results below remain historical.
+
 # Local release validation — 2026-10-10
 
 Proposed version **1.0.0**, versionCode **9**. Independent source tree; production package `dev.guacandroid`. Release preparation is complete enough for owner review, not public distribution approval.

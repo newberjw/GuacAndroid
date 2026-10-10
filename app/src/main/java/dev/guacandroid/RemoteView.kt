@@ -63,11 +63,17 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
             .put("right",(xy[0]+web.width-web.rootView.width+safe.right).coerceAtLeast(0))
             .put("bottom",(xy[1]+web.height-web.rootView.height+safe.bottom).coerceAtLeast(0)))
     }
-    private val transport = RemoteTransport(api, auth, connection) { type, data, code ->
-        main.post { if (!disposed && !ended) {
+    private val startupTimeout: Runnable = Runnable {
+        if(!disposed && !disposing && !ended) {
+            transport.close();ended=true
+            event(JSONObject().put("type","status").put("state","error").put("message","The remote session did not become ready in time. Reconnect explicitly."))
+        }
+    }
+    private val transport: RemoteTransport = RemoteTransport(api, auth, connection) { type, data, code ->
+        main.post { if (!disposed && !disposing && !ended) {
             if(type=="authCheck"){event(JSONObject().put("type","authCheck"));return@post}
             if(type in setOf("open","error","close"))record("Transport $type code=$code")
-            if (type == "error") event(JSONObject().put("type", "status").put("state", "error").put("message", data))
+            if (type == "error") { main.removeCallbacks(startupTimeout); event(JSONObject().put("type", "status").put("state", "error").put("message", data)) }
             web.evaluateJavascript("window.transportEvent(${JSONObject().put("type", type).put("data", data).put("code", code)});", null)
         } }
     }
@@ -102,7 +108,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
                 val path = request.url.path
                 if (request.method == "GET" && request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net"
                     && request.url.port in setOf(-1,443) && request.url.userInfo == null && request.url.query == null
-                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/audio.js", "/session/guacamole-1.6.0.js")) {
+                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/audio.js", "/session/progress.js", "/session/guacamole-1.6.0.js")) {
                     // Use only a fixed allowlist of bundled assets. Never fall back to the network.
                     val name = path!!.removePrefix("/session/")
                     val mime = if(name.endsWith(".js")) "application/javascript" else if(name.endsWith(".css")) "text/css" else "text/html"
@@ -136,13 +142,14 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
             event(JSONObject().put("type", "status").put("state", "error").put("message", "Update Android System WebView to use the origin-checked session bridge."))
         } else {
             installBridge()
+            main.postDelayed(startupTimeout,50000)
             web.loadUrl(PAGE)
         }
     }
     @SuppressLint("RequiresFeature") // Called only after the explicit feature check above.
     private fun installBridge() {
         WebViewCompat.addWebMessageListener(web, "GuacBridge", setOf(ORIGIN)) { _, message, sourceOrigin, mainFrame, _ ->
-            if (disposed || !mainFrame || sourceOrigin.toString().trimEnd('/') != ORIGIN || web.url != PAGE) return@addWebMessageListener
+            if (disposed || disposing || !mainFrame || sourceOrigin.toString().trimEnd('/') != ORIGIN || web.url != PAGE) return@addWebMessageListener
             val data = message.data ?: return@addWebMessageListener
             if (data.length > 2 * 1024 * 1024) return@addWebMessageListener
             try {
@@ -171,6 +178,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
                         }
                         if(j.optString("type")=="status") {
                             val state=j.optString("state").takeIf{it in setOf("idle","connecting","waiting","credentials","connected","unstable","disconnecting","disconnected","error")} ?: "unknown"
+                            if(state in setOf("connected","credentials","error","disconnected"))main.removeCallbacks(startupTimeout)
                             record("Session state=$state code=${j.optInt("code",0)}")
                         }
                         event(j)
@@ -204,7 +212,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
     fun interrupt() {
         if (disposed || ended) return
         if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid", "Session interrupted: Activity stopped")
-        hideKeyboard(); command("disconnect")
+        main.removeCallbacks(startupTimeout);hideKeyboard(); command("disconnect")
         main.postDelayed({ transport.close(); ended = true }, 150)
         event(JSONObject().put("type", "status").put("state", "disconnected").put("message", "Session interrupted while the app was in the background. Reconnect explicitly; a new tunnel may open a new remote session."))
     }
@@ -212,7 +220,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
         if(disposed){done();return}
         disposedCallbacks+=done
         if(disposing)return
-        disposing=true
+        disposing=true;main.removeCallbacks(startupTimeout)
         release();hideKeyboard();command("disconnect")
         main.postDelayed({transport.close {
             disposed=true

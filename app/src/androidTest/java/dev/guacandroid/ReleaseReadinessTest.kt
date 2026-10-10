@@ -34,6 +34,7 @@ class ReleaseReadinessTest {
     private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
     private fun ready(check:()->Boolean):Boolean{var value=false;scenario.onActivity{value=check()};return value}
     @Test fun releasePrivacyProfilesAboutAndSyntheticPresentation(){
+        check(context.packageName.endsWith(".releasecheck")){"Presentation test requires the isolated package"}
         assertFalse("Release verification must not be debuggable",context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0)
         assertFalse(NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted)
         assertFalse(NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("10.0.2.2"))
@@ -49,7 +50,7 @@ class ReleaseReadinessTest {
             tap("Add server");val newFields=fields();newFields[0].text="Example Server";newFields[1].text="http://guacamole.example.com/";tap("Save server")
             assertTrue(device.hasObject(By.textContains("HTTPS is required")));assertFalse(device.hasObject(By.textContains("debug build")))
             newFields[1].text="https://guacamole.example.com/";newFields[2].text="example-user";tap("Save server")
-            tap("About GuacAndroid · 1.0.0");assertTrue(device.hasObject(By.text("GuacAndroid 1.0.0")));screenshot("02-about")
+            tap("About GuacAndroid · ${BuildConfig.VERSION_NAME}");assertTrue(device.hasObject(By.text("GuacAndroid ${BuildConfig.VERSION_NAME}")));screenshot("02-about")
             tap("Third-party notices");assertTrue(device.hasObject(By.textContains("GuacAndroid third-party notices")));tap("Back");tap("Close")
             // A fresh Activity reads the saved profile from disk; it does not use a saved password.
             scenario.recreate();waitFor("Profile persistence"){device.hasObject(By.text("Example Server"))}

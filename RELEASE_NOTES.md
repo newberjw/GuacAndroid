@@ -1,9 +1,9 @@
-# GuacAndroid 1.0.0 — initial public release proposal
+# GuacAndroid v1.0.1
 
-An unofficial Android client for Apache Guacamole with touch-friendly remote desktop controls. Connect to your existing HTTPS server and use its saved connections; no Android companion or custom server extension is required.
+- Fixed connection progress messages sometimes remaining after the remote session is ready.
+- Added optional encrypted password storage and automatic Guacamole sign-in.
+- Preserved existing server profiles and application settings during an in-place update.
 
-Includes a native connection browser, floating five-tab controls, trackpad pinch zoom, direct touch, keyboard modifiers, clipboard text and desktop-size options. Android 8.0+ and a current Android System WebView are required.
+Remember password is off by default. Invalid saved credentials pause automatic sign-in; network failures keep the saved password. Logout retains saved credentials without immediately signing in again. Use Forget password or uncheck the option to remove them. Existing Cloudflare and additional-authentication requirements still apply.
 
-Compatibility is intentionally limited: username/password plus the supported Cloudflare gateway flow; WebSocket only; no Guacamole MFA/SSO implementation, file transfer or HTTP fallback. Live audio and some physical-device rendering combinations remain unverified. Review README and PRIVACY before use.
-
-**This draft is not a publication approval.** Add the approved repository URL, signed APK filename, SHA-256 and release-signing certificate fingerprint only after owner approval and final tests. Never publish an unsigned or verification-signed artifact. Development builds signed with a different certificate cannot be updated in place by the future public key; see docs/SIGNING.md.
+Install the signed APK over 1.0.0 without uninstalling. This is a draft for owner review; do not publish until phone acceptance and explicit approval. APK checksums and test results accompany the build. No new remote-control features, dependencies or server changes are included.

@@ -60,6 +60,7 @@ class TrackpadGestureTest {
         send(MotionEvent.ACTION_UP,listOf(end[0]));SystemClock.sleep(400)
     }
     @Test fun trackpadPinchScrollAndRightClickRemainSeparate(){
+        (URL("${TestEndpoint.base}fixture/reset").openConnection() as java.net.HttpURLConnection).apply{requestMethod="POST";connectTimeout=3000;readTimeout=3000}.inputStream.close()
         val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);val original=prefs.all.toMap()
         val servers=context.getSharedPreferences("servers",0);val selected=servers.getString("selected-profile",null)
         prefs.edit().putBoolean("show-system-bars",false).putFloat("pointer-speed",1f).commit()

@@ -155,12 +155,7 @@ import kotlin.math.roundToInt
                         Text("Session Controls",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                         TextButton(onClick={controls=false;if(tab=="Clip")controller.hideKeyboard()}){Text("Close")}
                     }
-                    Row(Modifier.fillMaxWidth()) {listOf("Mouse","Keys","Display","Session","Clip").forEach{label->
-                        Surface(onClick={tab=label},color=if(tab==label)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            shape=RoundedCornerShape(8.dp),modifier=Modifier.weight(1f).semantics{selected=tab==label}) {
-                            Box(Modifier.heightIn(min=44.dp).padding(vertical=12.dp),contentAlignment=Alignment.Center){Text(label,style=MaterialTheme.typography.labelMedium)}
-                        }
-                    }}
+                    SessionTabs(tab){tab=it}
                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                     Column(Modifier.weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         when(tab) {
@@ -252,6 +247,28 @@ import kotlin.math.roundToInt
     if(cad)SessionConfirmation("Send Ctrl+Alt+Delete?","This goes to ${connection.name}.","Send",{cad=false}){controller.command("cad");cad=false}
     if(resolutionPanel)DesktopSizePanel(desktop,{resolutionPanel=false}){configure(it);resolutionPanel=false}
     if(requiredFields.isNotEmpty())RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}
+}
+
+/** Keep labels intact at larger font scales; the usual five-tab row remains unchanged. */
+@Composable private fun SessionTabs(selectedTab:String,select:(String)->Unit) {
+    val labels=listOf("Mouse","Keys","Display","Session","Clip")
+    val style=MaterialTheme.typography.labelMedium
+    val measurer=androidx.compose.ui.text.rememberTextMeasurer()
+    val density=LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widest=labels.maxOf{measurer.measure(it,style=style,softWrap=false).size.width}
+        val minimum=with(density){widest.toDp()+12.dp}.coerceAtLeast(48.dp)
+        val columns=listOf(5,3,2,1).first{minimum*it+4.dp*(it-1)<=maxWidth||it==1}
+        Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            labels.chunked(columns).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                row.forEach{label->Surface(onClick={select(label)},
+                    color=if(selectedTab==label)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    shape=RoundedCornerShape(8.dp),modifier=Modifier.weight(1f).semantics{selected=selectedTab==label}) {
+                    Box(Modifier.heightIn(min=48.dp).padding(horizontal=6.dp,vertical=12.dp),contentAlignment=Alignment.Center){Text(label,style=style,maxLines=1,softWrap=false)}
+                }}
+            }}
+        }
+    }
 }
 
 /** Equal cells preserve alignment across rows, including a partially filled final row. */

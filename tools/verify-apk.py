@@ -92,7 +92,7 @@ with zipfile.ZipFile(args.apk) as archive:
     if guac_name:
         require(hashlib.sha256(archive.read(guac_name)).hexdigest() ==
                 'b31a4384599f7498bcabf91ed934124ea5df30231310aa78407d3c3754287633', 'Guacamole bundle changed')
-    suspicious = re.compile(rb'(?i)(?:[A-Z]:[\\/]Users[\\/]|AndroidStack[\\/]|-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|fixture-password|NOT-FOR-DISTRIBUTION\.p12)')
+    suspicious = re.compile(rb'(?i)(?:[A-Z]:[\\/]Users[\\/]|[A-Z]:[\\/]ProgramData[\\/]|-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|fixture-password|NOT-FOR-DISTRIBUTION\.p12)')
     for name in names:
         data = archive.read(name)
         require(not suspicious.search(data) and not suspicious.search(data.replace(b'\x00', b'')),

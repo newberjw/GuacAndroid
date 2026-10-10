@@ -7,6 +7,7 @@ try {
     $wrapper=if($IsWindows){'.\gradlew.bat'}else{'./gradlew'}
     function Run-Gradle([string[]]$Tasks){& $wrapper --no-daemon @Tasks;if($LASTEXITCODE -ne 0){throw 'Gradle failed'}}
     if($Action -eq 'Clean'){Run-Gradle @('clean');exit 0}
+    if($Action -eq 'Candidate' -and $env:GUAC_RELEASE_STORE){throw 'Candidate requires an unsigned build environment; clear GUAC_RELEASE_STORE first.'}
     if($Action -in @('Check','Candidate')){
         Run-Gradle @('assembleDebug','testDebugUnitTest','lintDebug','assembleRelease','lintRelease','releaseDependencyInventory')
         Run-Gradle @('-PtestBuildType=release','testReleaseUnitTest')

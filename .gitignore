@@ -14,3 +14,12 @@ app/src/releaseCheck/res/raw/
 diagnostics/
 captures/
 dist/
+*.apk
+*.aab
+*.log
+*.zip
+.env
+.env.*
+signing.properties
+keystore.properties
+**/__pycache__/

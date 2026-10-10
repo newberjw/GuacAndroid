@@ -17,11 +17,13 @@ All builds use local source, not a JavaScript CDN. Gradle downloads dependencies
 
 Use an existing emulator, and always target its actual serial. Never globally restart shared ADB. The fixture is a bounded local synthetic protocol endpoint, not a Guacamole server and not a deployment dependency.
 
-1. Run `python tests/prepare-verification.py` using Python with cryptography installed (tested version recorded by that script). This generates only temporary verification TLS/signing material under ignored `.release-local/` and a test-only CA resource. Requires JDK keytool. Do not publish these files.
+1. Run `python tests/prepare-verification.py` using Python with cryptography installed (tested version 50.0.2; version printed by that script). This generates only temporary verification TLS/signing material under ignored `.release-local/` and a test-only CA resource. Requires JDK keytool. Do not publish these files.
 2. In PowerShell set `GUAC_CHECK_STORE` to the generated NOT-FOR-DISTRIBUTION.p12 path and `GUAC_CHECK_PASSWORD` from its private password file. Set `FIXTURE_TLS_KEY` and `FIXTURE_TLS_CERT` to the generated PEM files. Run `node tests/protocol-fixture.cjs --geometry`; it expires after 15 minutes.
 3. Build `-PtestBuildType=releaseCheck assembleReleaseCheck assembleReleaseCheckAndroidTest testReleaseCheckUnitTest` with the wrapper.
 4. Install both releaseCheck APKs with `adb -s SERIAL install -r PATH`. Grant the target app Android 17 local-network permission through the normal prompt (or `pm grant` for automation).
-5. Run `adb -s SERIAL shell am instrument -w -e fixtureBase https://10.0.2.2:8786/ dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner`.
+5. Run `./Test-Emulator.ps1 -Serial emulator-NNNN` with the actual emulator serial. The helper installs only the isolated verification packages and runs each test class in a separate process with explicit targeting and timeouts; logs go to app/build/reports/emulator. Use `-SkipInstall` or `-Classes ReleaseReadinessTest` for targeted checks. It never starts/wipes an emulator or restarts ADB.
+
+For manual per-class invocation use `adb -s SERIAL shell am instrument -w -e fixtureBase https://10.0.2.2:8786/ -e class dev.guacandroid.TrackpadGestureTest dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner`. Run classes separately: the app owns its account state for the process lifetime, and legacy tests/accessibility caches were not designed to share that state across classes.
 
 The public release never trusts this CA. The debug variant separately permits HTTP only at the emulator host. For debug instrumentation the fixture can run without TLS and the endpoint argument can be omitted. `ReleaseReadinessTest` is specifically for releaseCheck; select the other classes for debug. New screenshots are written only from synthetic fixture states. Real-server and physical-phone checks are separate.
 

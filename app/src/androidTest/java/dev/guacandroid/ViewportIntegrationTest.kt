@@ -212,13 +212,20 @@ class ViewportIntegrationTest {
                 device.swipe(r.centerX(),r.top+(r.height()*.85).toInt(),r.centerX(),r.top+(r.height()*.25).toInt(),24)
                 device.waitForIdle(800)
             }
+            // UiAutomator's idle signal does not guarantee a Compose fling has settled.
+            var lastBounds:android.graphics.Rect?=null;var stableBounds=0
+            waitFor("Copy button did not settle"){
+                val current=device.findObject(By.text("Copy Diagnostics"))?.visibleBounds
+                stableBounds=if(current!=null&&current==lastBounds)stableBounds+1 else 0
+                lastBounds=current;stableBounds>=4
+            }
             device.waitForIdle(1200);freshUi()
             var copyButton=device.findObject(By.text("Copy Diagnostics"))
             while(copyButton!=null&&!copyButton.isClickable)copyButton=copyButton.parent
             assertNotNull("Copy diagnostics button missing",copyButton)
             val copyBounds=copyButton!!.visibleBounds
             File(instrumentation.targetContext.getExternalFilesDir(null),"v05-validation/copy-button-bounds.txt").writeText(copyBounds.toString())
-            shortTouch(copyBounds.centerX(),copyBounds.centerY())
+            instrumentation.uiAutomation.executeShellCommand("input tap ${copyBounds.centerX()} ${copyBounds.centerY()}").close()
             waitFor("Diagnostics copy feedback missing"){device.hasObject(By.text("Diagnostics Copied"))};capture("v05-regression-07-landscape-controls");tap("Close")
             assertEquals("Unexpected duplicate tunnel",beforeOpens+1,state().getInt("opens"))
             device.setOrientationNatural();SystemClock.sleep(700)

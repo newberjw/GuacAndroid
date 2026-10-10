@@ -57,6 +57,12 @@ class CompatibilityTest {
             assertEquals(307,failure.status);assertEquals(0,other.requestCount)
         }}
     }
+    @Test fun unknownServerErrorsCannotEchoUntrustedTypeOrMessage() {
+        val marker="synthetic-sensitive-marker"
+        val error=GuacamoleJson.failure(500,JSONObject().put("type",marker).put("message",marker))
+        assertFalse(safeError(error).contains(marker))
+        assertTrue(safeError(error).contains("500"))
+    }
     @Test fun htmlAndInvalidCredentialsAreClear() {
         MockWebServer().use {server->
             server.enqueue(MockResponse().setHeader("Content-Type","text/html").setBody("<html>Login</html>"))

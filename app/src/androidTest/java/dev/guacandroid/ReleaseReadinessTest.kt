@@ -22,7 +22,14 @@ class ReleaseReadinessTest {
     private val output get()=File(context.getExternalFilesDir(null),"public-screenshots").apply{mkdirs()}
     private fun waitFor(message:String,check:()->Boolean){val end=SystemClock.elapsedRealtime()+12000;while(SystemClock.elapsedRealtime()<end){if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache();if(runCatching(check).getOrDefault(false))return;SystemClock.sleep(120)};device.takeScreenshot(File(output,"failure.png"));fail(message)}
     private fun fields():List<UiObject2>{waitFor("Profile editor fields"){device.findObjects(By.clazz("android.widget.EditText")).size==3};return device.findObjects(By.clazz("android.widget.EditText"))}
-    private fun tap(text:String){waitFor("Missing $text"){device.hasObject(By.text(text))};device.findObject(By.text(text)).click();device.waitForIdle(1000);SystemClock.sleep(150);if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()}
+    private fun tap(text:String){
+        for(i in 0..7){
+            if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()
+            if(device.hasObject(By.text(text)))break
+            val region=device.findObject(By.scrollable(true))?.visibleBounds?:break
+            device.swipe(region.centerX(),region.top+(region.height()*.8).toInt(),region.centerX(),region.top+(region.height()*.25).toInt(),30);SystemClock.sleep(300)
+        }
+        waitFor("Missing $text"){device.hasObject(By.text(text))};device.findObject(By.text(text)).click();device.waitForIdle(1000);SystemClock.sleep(150);if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()}
     private fun screenshot(name:String){SystemClock.sleep(400);assertTrue(device.takeScreenshot(File(output,"$name.png")))}
     private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
     private fun ready(check:()->Boolean):Boolean{var value=false;scenario.onActivity{value=check()};return value}

@@ -45,7 +45,7 @@ Remote audio uses Apache's PCM player when a server supplies it. A synthetic str
 
 ## Build and contribute
 
-See [BUILDING](docs/BUILDING.md), [CONTRIBUTING](CONTRIBUTING.md), [PRIVACY](PRIVACY.md), [SECURITY](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The proposed project license is Apache-2.0; it is **not yet approved**. Consult [LICENSE](LICENSE) and [LICENSE.proposed.txt](LICENSE.proposed.txt).
+See [validation results](docs/VALIDATION.md), [BUILDING](docs/BUILDING.md), [CONTRIBUTING](CONTRIBUTING.md), [PRIVACY](PRIVACY.md), [SECURITY](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The proposed project license is Apache-2.0; it is **not yet approved**. Consult [LICENSE](LICENSE) and [LICENSE.proposed.txt](LICENSE.proposed.txt).
 
 Use this repository's Issues tab for ordinary bugs once published. Never attach real server addresses, usernames, connection names, credentials, tokens or private desktop content. Security reports belong in the private reporting channel described in SECURITY.md.
 

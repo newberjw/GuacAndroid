@@ -1,0 +1,9 @@
+Project licensing decision pending owner approval.
+
+LICENSE.proposed.txt contains the recommended Apache License, Version 2.0.
+It is provided for review and does not by itself grant a new license to
+GuacAndroid's original application code. Do not publish this candidate until
+the owner approves the license, copyright identity and source provenance.
+
+Third-party components remain under their existing licenses regardless of
+this decision. See NOTICE, THIRD_PARTY_NOTICES.md and third_party/.

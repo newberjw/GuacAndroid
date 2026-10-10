@@ -1,0 +1,369 @@
+/* GuacAndroid glue. Official guacamole-1.6.0.js is bundled unchanged. */
+'use strict';
+(() => {
+    const post = (type, data = {}) => GuacBridge.postMessage(JSON.stringify({type, ...data}));
+    // Diagnostic metadata only. Never include exception messages, protocol data or input values.
+    window.addEventListener('error', e => post('scriptWarning',{line:Number(e.lineno)||0,column:Number(e.colno)||0,
+        source:e.filename?.endsWith('/session.js')?'glue':e.filename?.endsWith('/guacamole-1.6.0.js')?'guacamole':'other'}));
+    window.addEventListener('unhandledrejection', () => post('scriptWarning',{line:0,column:0,source:'promise'}));
+    let socket = null;
+    // The only socket the bundled page can create is this session's native-owned tunnel.
+    // No remote URL, token, credential, filesystem or generic HTTP method crosses the bridge.
+    window.WebSocket = class {
+        constructor(url, protocol) {
+            if (url !== 'wss://guacandroid.invalid/tunnel?' || protocol !== 'guacamole' || socket)
+                throw new Error('Invalid tunnel request');
+            socket = this;
+            const size = desiredSize();
+            post('open', {...size, dpi:96,audio:audio.formats()});
+        }
+        send(data) { post('send', {data}); }
+        close() { post('close'); }
+    };
+    window.transportEvent = (event) => {
+        if (!socket) return;
+        if (event.type === 'open') socket.onopen?.({});
+        if (event.type === 'message') socket.onmessage?.({data:event.data});
+        if (event.type === 'close' || event.type === 'error') {
+            if (event.type === 'error') post('status', {state:'error', message:event.data});
+            socket.onclose?.({code:event.code || 1006, reason:event.type === 'close' ? event.data : ''});
+        }
+    };
+    const viewport = document.getElementById('viewport'), stage = document.getElementById('stage');
+    const geometry=new GuacViewport();
+    const tunnel = new Guacamole.WebSocketTunnel('wss://guacandroid.invalid/tunnel');
+    const client = new Guacamole.Client(tunnel), display = client.getDisplay();
+    const audio=new GuacAudio(Guacamole,state=>post('audio',{state}));
+    client.onaudio=(stream,mime)=>audio.player(stream,mime);
+    document.getElementById('screen').appendChild(display.getElement());
+    let pointerSpeed=1;
+    let mode = 'trackpad', helper = null, mouse = null, plane = null;
+    const keys=new GuacKeys((down,key)=>client.sendKeyEvent(down,key), held=>post('modifiers',{held}));
+    let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
+    let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
+    function publish(state, message = '', code = 0) { post('status', {state, message, code}); }
+    client.onstatechange = state => {
+        connected = state === 3;
+        publish(['idle','connecting','waiting','connected','disconnecting','disconnected'][state] || 'unknown');
+        if(connected) { audio.start();required=[]; post('requiredDone'); queueSize(); }
+        if(state >= 4) { audio.close();release(); required=[]; clearTimeout(resizeTimer); clearTimeout(resizeCheck); post('requiredDone'); }
+    };
+    function statusMessage(code) {
+        const messages = {
+            0x201:'Guacamole is busy.',
+            0x202:'The upstream connection timed out.',
+            0x203:'The upstream remote server reported an error.',
+            0x204:'The requested connection was not found.',
+            0x205:'The requested resource is already in use.',
+            0x207:'The remote server could not be reached. Check that the saved target is running and reachable by guacd.',
+            0x208:'The remote server is unavailable.',
+            0x209:'Another session conflicted with this remote session.',
+            0x20A:'The remote session timed out.',
+            0x301:'Access was denied. Sign in again if authentication expired.',
+            0x303:'The server forbids this operation. Check connection permissions and remote authentication.'
+        };
+        return (messages[code] || 'The Guacamole session ended with an error.') + ` (status ${code})`;
+    }
+    client.onerror = error => {release();publish('error', statusMessage(error.code), error.code);};
+    tunnel.onerror = error => {release();publish('error', statusMessage(error.code), error.code);};
+    tunnel.onstatechange = state => {
+        if (state === Guacamole.Tunnel.State.UNSTABLE) publish('unstable', 'Waiting for the network…');
+        else if(state === Guacamole.Tunnel.State.OPEN && connected) publish('connected');
+    };
+    client.onrequired = fields => {
+        required = fields.slice(0,16);
+        release(); publish('credentials', 'Remote sign-in is required.');
+        post('required', {fields:required});
+    };
+    function viewportSize() {
+        // clientWidth/clientHeight round down at fractional Android density. Use the actual
+        // CSS rectangle for both local geometry and requested physical remote resolution.
+        const r=viewport.getBoundingClientRect();
+        return {width:r.width ?? viewport.clientWidth,height:r.height ?? viewport.clientHeight};
+    }
+    function desiredSize() {
+        const c=configuration || {automatic:true};
+        const bounds=viewportSize();
+        return {
+            width:Math.round(Math.min(4096,Math.max(320,c.automatic ? bounds.width*devicePixelRatio : c.width))),
+            height:Math.round(Math.min(4096,Math.max(240,c.automatic ? bounds.height*devicePixelRatio : c.height)))
+        };
+    }
+    function sizeMatches() { return requested && Math.abs(display.getWidth()-requested.width)<=4 && Math.abs(display.getHeight()-requested.height)<=4; }
+    function resolution(state) { if(requested) post('resolution', {...requested,automatic:configuration.automatic,state}); }
+    function queueSize() {
+        clearTimeout(resizeTimer);
+        resizeTimer=setTimeout(() => {
+            if(!configuration || !viewport.clientWidth || !viewport.clientHeight) return;
+            if(!started) { started=true; client.connect(''); return; }
+            if(!connected) return;
+            const next=desiredSize();
+            if(requested && requested.width===next.width && requested.height===next.height) return;
+            requested=next;
+            client.sendSize(next.width,next.height);
+            clearTimeout(resizeCheck);
+            resolution(sizeMatches() ? 'applied' : 'waiting');
+            resizeCheck=setTimeout(() => resolution(sizeMatches() ? 'applied' : 'unsupported'),5000);
+        },350);
+    }
+    function release(releaseKeys = true) {
+        if (releaseKeys) keys.release();
+        dragging = false;
+        if (helper) ['left','middle','right','up','down'].forEach(b => helper.currentState[b] = false);
+        if (mouse) ['left','middle','right','up','down'].forEach(b => mouse.currentState[b] = false);
+        client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,false,false));
+        post(releaseKeys ? 'released' : 'pointerReleased');
+    }
+    function planeLayout() {
+        if(!plane)return;
+        // Direct touch covers only the image; trackpad/pan also work over letterboxing.
+        const direct=mode==='direct', pan=mode==='pan';
+        plane.style.left=(direct?geometry.x:pan?0:Math.min(0,geometry.x))+'px';
+        plane.style.top=(direct?geometry.y:pan?0:Math.min(0,geometry.y))+'px';
+        plane.style.width=(direct?geometry.w*geometry.scale:pan?geometry.vw:Math.max(geometry.vw,geometry.w*geometry.scale))+'px';
+        plane.style.height=(direct?geometry.h*geometry.scale:pan?geometry.vh:Math.max(geometry.vh,geometry.h*geometry.scale))+'px';
+    }
+    function paint() {
+        if(!geometry.w||!geometry.h)return;
+        // CSS layout zoom avoids an oversized unscaled compositing layer on high-density
+        // Android WebViews. Apache still owns every canvas/layer and protocol operation.
+        // All input uses our explicit inverse geometry, not Display.getScale().
+        display.scale(1);
+        display.getElement().style.zoom=geometry.scale;
+        stage.style.width=(geometry.w*geometry.scale)+'px'; stage.style.height=(geometry.h*geometry.scale)+'px';
+        stage.style.left=geometry.x+'px';stage.style.top=geometry.y+'px';
+        planeLayout();
+        post('geometry',{width:geometry.w,height:geometry.h,scale:geometry.scale*devicePixelRatio,view:geometry.mode,vw:geometry.vw,vh:geometry.vh,x:geometry.x,y:geometry.y,dpr:devicePixelRatio});
+        publishBounds();
+    }
+    let previousBounds='';
+    function publishBounds() {
+        const rect=element=>{
+            const r=element?.getBoundingClientRect?.();
+            return r ? {x:r.x,y:r.y,width:r.width,height:r.height} : {};
+        };
+        const canvas=display.getDefaultLayer?.().getCanvas?.();
+        const bounds={viewport:rect(viewport),display:rect(display.getElement()),canvas:rect(canvas),
+            backingWidth:canvas?.width||0,backingHeight:canvas?.height||0,
+            visualWidth:window.visualViewport?.width||0,visualHeight:window.visualViewport?.height||0,
+            scrollX:window.scrollX||0,scrollY:window.scrollY||0};
+        const serialized=JSON.stringify(bounds);
+        if(serialized!==previousBounds){previousBounds=serialized;post('bounds',bounds);}
+    }
+    function inspectDisplay() {
+        // Explicit debug action only. Export geometry and alpha coverage, never pixel colors.
+        const layer=display.getDefaultLayer?.(),canvas=layer?.getCanvas?.();
+        if(!canvas)return;
+        const clips=[];let node=canvas.parentElement;
+        while(node&&node!==viewport&&clips.length<6){const r=node.getBoundingClientRect();clips.push({width:r.width,height:r.height});node=node.parentElement;}
+        const coverage=[];const height=Math.min(canvas.height,display.getHeight());
+        try {
+            for(const x of [0,Math.floor(display.getWidth()/2),display.getWidth()-1]) {
+                const bytes=canvas.getContext('2d').getImageData(x,0,1,height).data;
+                let last=-1,opaque=0;for(let y=0;y<height;y++){if(bytes[y*4+3])last=y;if(bytes[y*4+3]===255)opaque++;}
+                coverage.push({last,opaque});
+            }
+        } catch(_) { /* Numeric unavailable status only. */ }
+        post('paintCoverage',{height,coverage,clips,scaling:'layout-zoom'});
+    }
+    function setupInput(releaseKeys = true) {
+        release(releaseKeys);
+        const epoch=++activeInput;
+        plane?.remove(); helper=mouse=null;
+        plane=document.createElement('div');plane.className='input-plane';viewport.appendChild(plane);planeLayout();
+        if(mode==='pan') {
+            let gesture=null;
+            const point=e=>{
+                const r=viewport.getBoundingClientRect(),a=e.touches[0],b=e.touches[1];
+                if(!a)return null;
+                return {x:(b?(a.clientX+b.clientX)/2:a.clientX)-r.left,y:(b?(a.clientY+b.clientY)/2:a.clientY)-r.top,
+                    distance:b?Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY):0,count:e.touches.length};
+            };
+            plane.addEventListener('touchstart',e=>{e.preventDefault();gesture=point(e);});
+            plane.addEventListener('touchmove',e=>{
+                e.preventDefault();const next=point(e);
+                if(next&&gesture&&next.count===gesture.count) {
+                    if(next.distance&&gesture.distance)geometry.zoom(next.distance/gesture.distance,gesture.x,gesture.y);
+                    geometry.pan(next.x-gesture.x,next.y-gesture.y);paint();
+                }
+                gesture=next;
+            });
+            plane.addEventListener('touchend',e=>{e.preventDefault();gesture=point(e);});
+            plane.addEventListener('touchcancel',e=>{e.preventDefault();gesture=null;});
+            return; // Pan/pinch cannot overlap the official helpers' remote scrolling/clicking.
+        }
+        // Apache retains ownership of tap/drag/scroll. Classify two-finger intent before
+        // its listeners run, then suppress only the remote output of a local pinch.
+        // Thresholds are CSS pixels (Android dp), independent of remote zoom/density.
+        let touchIntent=null, pinchStart=null, pinchLast=null, suppressTouchMouse=false;
+        const touchPoint=e=>{
+            const [a,b]=e.touches;if(!a||!b)return null;
+            const r=viewport.getBoundingClientRect();
+            return {x:(a.clientX+b.clientX)/2-r.left,y:(a.clientY+b.clientY)/2-r.top,
+                distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+        };
+        if(mode==='trackpad') {
+            plane.addEventListener('touchstart',e=>{
+                if(e.touches.length===2 && !touchIntent) {
+                    touchIntent='pending';pinchStart=pinchLast=touchPoint(e);
+                }
+            },true);
+            plane.addEventListener('touchmove',e=>{
+                if(!touchIntent)return;
+                suppressTouchMouse=touchIntent==='pending';
+                if(e.touches.length!==2)return;
+                const next=touchPoint(e);
+                if(touchIntent==='pending') {
+                    const span=Math.abs(next.distance-pinchStart.distance);
+                    const travel=Math.hypot(next.x-pinchStart.x,next.y-pinchStart.y);
+                    if(pinchStart.distance>0 && span>=Math.max(12,pinchStart.distance*.08) && span>travel*1.25) {
+                        touchIntent='pinch';release(false); // Includes tap-drag and explicit drag lock.
+                    }
+                    else if(Math.abs(next.y-pinchStart.y)>=10 && Math.abs(next.y-pinchStart.y)>span*.75)
+                        touchIntent='scroll'; // Latch until all fingers lift; jitter cannot turn scrolling into zoom.
+                }
+                suppressTouchMouse=touchIntent==='pending'||touchIntent==='pinch';
+                if(touchIntent==='pinch') {
+                    if(pinchLast.distance>0 && next.distance>0) {
+                        geometry.zoom(next.distance/pinchLast.distance,pinchLast.x,pinchLast.y);
+                        geometry.pan(next.x-pinchLast.x,next.y-pinchLast.y);paint();
+                    }
+                    pinchLast=next;
+                }
+            },true);
+            plane.addEventListener('touchend',()=>{
+                // An undecided short gesture is still Apache's two-finger right-click.
+                suppressTouchMouse=touchIntent==='pinch';
+            },true);
+        }
+        helper=mode==='direct'?new Guacamole.Mouse.Touchscreen(plane):new Guacamole.Mouse.Touchpad(plane);
+        helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;
+        mouse=new Guacamole.Mouse(plane);
+        function forward(event,relative) {
+            if(epoch!==activeInput||!connected||suppressTouchMouse||touchIntent==='pinch')return;
+            const state=event.state;
+            const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
+            const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);
+            // Explicit remote coordinates: do not ask Client to scale them a second time.
+            pointer=relative?geometry.relative(pointer,x,y,pointerSpeed):{x:Math.max(0,Math.min(geometry.w-1,x/geometry.scale)),y:Math.max(0,Math.min(geometry.h-1,y/geometry.scale))};
+            if(relative){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
+            client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,state.left||dragging,state.middle,state.right,state.up,state.down));
+            display.showCursor(true);
+            if(relative){geometry.follow(pointer.x,pointer.y);paint();}
+        }
+        helper.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,mode==='trackpad'));
+        mouse.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,false));
+        plane.addEventListener('touchend',e=>{
+            if(e.touches.length)return; // Swallow the trailing finger after a pinch, too.
+            if(touchIntent==='pinch')setupInput(false); // Retire Apache's old gesture/tap timer safely.
+            touchIntent=null;pinchStart=pinchLast=null;suppressTouchMouse=false;
+        });
+        plane.addEventListener('touchcancel',()=>{if(epoch===activeInput)setupInput();});
+        plane.addEventListener('contextmenu',e=>e.preventDefault());
+    }
+    function layout() {
+        if(!display.getWidth()||!display.getHeight())return;
+        const first=!geometry.w;
+        const bounds=viewportSize();
+        geometry.resize(display.getWidth(),display.getHeight(),bounds.width,bounds.height,devicePixelRatio);
+        if(first)pointer={x:geometry.w/2,y:geometry.h/2};
+        pointer.x=Math.min(pointer.x,geometry.w-1);pointer.y=Math.min(pointer.y,geometry.h-1);
+        release(false);paint();
+        if(helper){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
+        if(sizeMatches()){clearTimeout(resizeCheck);resolution('applied');}
+    }
+    display.onresize=layout;
+    let layoutFrame=null;
+    function requestLayout() {
+        if(layoutFrame!==null)return;
+        const apply=()=>{layoutFrame=null;layout();queueSize();};
+        if(window.requestAnimationFrame)layoutFrame=window.requestAnimationFrame(apply);else apply();
+    }
+    window.addEventListener('resize',requestLayout);
+    window.visualViewport?.addEventListener('resize',requestLayout);
+    if(window.ResizeObserver)new ResizeObserver(requestLayout).observe(viewport);
+    window.addEventListener('blur',()=>setupInput(false));
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+    const tap=key=>keys.tap(key);
+    let clipboardTimer = null;
+    client.onclipboard = (stream, mimetype) => {
+        if (mimetype.split(';')[0] !== 'text/plain') { stream.sendAck('Plain text only', 0x100); return; }
+        let text = '', overflow = false;
+        const reader = new Guacamole.StringReader(stream);
+        reader.ontext = chunk => {
+            if (text.length + chunk.length > 65536) { overflow = true; stream.sendAck('Too large', 0x31D); }
+            else if (!overflow) { text += chunk; stream.sendAck('OK', 0); }
+        };
+        reader.onend = () => { if(!overflow) post('clipboard', {text}); };
+        stream.sendAck('OK', 0);
+    };
+    function sendClipboard(text) {
+        if(!connected) return;
+        clearTimeout(clipboardTimer);
+        const stream = client.createClipboardStream('text/plain');
+        const writer = new Guacamole.StringWriter(stream);
+        let sent = false, failed = false;
+        writer.onack = status => {
+            if(status.isError()) { failed=true; clearTimeout(clipboardTimer); post('clipboardStatus',{message:`Remote clipboard rejected (status ${status.code}).`}); }
+            else if(!sent && !failed) {
+                sent=true; writer.sendText(text); writer.sendEnd(); clearTimeout(clipboardTimer);
+                post('clipboardStatus',{message:'Text sent over the Guacamole stream. Verify it by pasting on the remote; server policy may still suppress clipboard changes.'});
+            }
+        };
+        post('clipboardStatus',{message:'Waiting for remote clipboard acceptance…'});
+        clipboardTimer=setTimeout(() => { if(!sent) post('clipboardStatus',{message:'No clipboard acknowledgement. This direction may be restricted or unavailable.'}); },5000);
+    }
+    window.command = command => {
+        switch(command.type) {
+            case 'viewportChanged': requestLayout();break;
+            case 'configure':
+                configuration={automatic:command.automatic!==false,width:Number(command.width)||1280,height:Number(command.height)||720};
+                requested=null; queueSize(); break;
+            case 'arguments': {
+                const values=command.values || {}, names=required.slice();
+                if(!names.length || names.some(n=>!['username','password','domain'].includes(n) || typeof values[n] !== 'string' || values[n].length>4096)) break;
+                required=[]; post('requiredDone'); publish('waiting','Completing remote sign-in…');
+                names.forEach(name=>{
+                    const writer=new Guacamole.StringWriter(client.createArgumentValueStream('text/plain',name));
+                    writer.onack=status=>{if(status.isError()) publish('error',`Remote sign-in fields were rejected (status ${status.code}).`,status.code);};
+                    writer.sendText(values[name]); writer.sendEnd(); delete values[name];
+                });
+                break;
+            }
+            case 'release': release(); setupInput(); break;
+            case 'safeArea': geometry.safe(...['left','top','right','bottom'].map(k=>Math.max(0,Number(command[k])||0)/devicePixelRatio));paint();break;
+            case 'mode': mode = ['direct','pan'].includes(command.mode) ? command.mode : 'trackpad'; setupInput(); break;
+            case 'key': tap(command.key); break;
+            case 'modifier': keys.toggle(command.key); break;
+            case 'modifierMode': keys.policy(command.mode); break;
+            case 'audio': audio.mute(command.enabled!==false);break;
+            case 'pointerSpeed': pointerSpeed=Number.isFinite(command.value)?Math.max(.5,Math.min(4,command.value)):1;break;
+            case 'inspectDisplay': inspectDisplay();break;
+            case 'pointerRelease': setupInput(false); break;
+            case 'keyDown': keys.down(command.key); break;
+            case 'keyUp': keys.up(command.key); break;
+            case 'text':
+                for(const char of command.text) { const cp=char.codePointAt(0); tap(cp===10 ? 0xFF0D : cp===9 ? 0xFF09 : cp<=255 ? cp : 0x01000000|cp); } break;
+            case 'cad': release(); [0xFFE3,0xFFE9,0xFFFF].forEach(k=>client.sendKeyEvent(1,k)); [0xFFFF,0xFFE9,0xFFE3].forEach(k=>client.sendKeyEvent(0,k)); break;
+            case 'click': {
+                const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,command.right===true,false,false);
+                s.left=!command.right; client.sendMouseState(s); s.left=s.right=false; client.sendMouseState(s); break;
+            }
+            case 'drag': dragging=!dragging; client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,dragging,false,false,false,false)); break;
+            case 'scroll': {
+                const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,command.up,!command.up);
+                client.sendMouseState(s); s.up=s.down=false; client.sendMouseState(s); break;
+            }
+            case 'fit': geometry.view('fit');paint();setupInput(false);break;
+            case 'fill': geometry.view('fill');paint();setupInput(false);break;
+            case 'one': geometry.view('actual');paint();setupInput(false);break;
+            case 'zoom': geometry.zoom(command.factor);paint();setupInput(false);break;
+            case 'pan': geometry.pan(-command.x*geometry.vw*.4,-command.y*geometry.vh*.4);paint();break;
+            case 'clipboard': sendClipboard(command.text.slice(0,65536)); break;
+            case 'disconnect': audio.close();release(); clearTimeout(clipboardTimer); clearTimeout(resizeTimer); clearTimeout(resizeCheck); required=[]; client.disconnect(); break;
+        }
+    };
+    setupInput();
+    post('ready');
+    // Native configuration arrives after the origin-checked bridge's ready event.
+})();

@@ -1,0 +1,289 @@
+package dev.guacandroid
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable fun RemoteScreen(activity:MainActivity,model:AppModel) {
+    val auth=model.session?:return
+    val connection=model.remote?:return
+    val remoteEpoch=model.remoteEpoch
+    val preferences=remember{activity.getSharedPreferences("session-controls",Context.MODE_PRIVATE)}
+    var attempt by remember{mutableIntStateOf(0)}
+    var status by remember(attempt){mutableStateOf("connecting")}
+    var detail by remember(attempt){mutableStateOf("")}
+    var controls by remember{mutableStateOf(false)}
+    var debugViewport by remember{mutableStateOf(false)}
+    var debugGeometry by remember{mutableStateOf("")}
+    var ending by remember{mutableStateOf(false)}
+    var showBars by remember{mutableStateOf(preferences.getBoolean("show-system-bars",false))}
+    var tab by remember{mutableStateOf("Mouse")}
+    var mode by remember(attempt){mutableStateOf("trackpad")}
+    var modifiers by remember(attempt){mutableStateOf(setOf<Int>())}
+    val modifierMode="sticky"
+    var pointerSpeed by remember{mutableFloatStateOf(preferences.getFloat("pointer-speed",1f).coerceIn(.5f,4f))}
+    var drag by remember(attempt){mutableStateOf(false)}
+    var geometry by remember(attempt){mutableStateOf("Waiting for desktop dimensions…")}
+    var viewMode by remember(attempt){mutableStateOf("fit")}
+    var received by remember(attempt){mutableStateOf("")}
+    var clipStatus by remember(attempt){mutableStateOf("Remote clipboard text will appear here when sent by the server.")}
+    var disconnect by remember{mutableStateOf(false)}
+    var cad by remember{mutableStateOf(false)}
+    val displayStore=remember{DesktopSettingsStore(activity)}
+    var desktop by remember(connection){mutableStateOf(displayStore.read(auth.server.toString(),connection))}
+    var resolutionPanel by remember{mutableStateOf(false)}
+    var resolutionStatus by remember(attempt){mutableStateOf("")}
+    var requiredFields by remember(attempt){mutableStateOf<List<String>>(emptyList())}
+    var scriptWarning by remember(attempt){mutableStateOf(false)}
+    var diagnosticsCopied by remember(attempt){mutableStateOf(false)}
+    var audioEnabled by remember{mutableStateOf(preferences.getBoolean("remote-audio",true))}
+    var audioStatus by remember(attempt){mutableStateOf("Waiting for a remote audio stream") }
+    val controller=remember(connection,attempt){RemoteController(activity,model.api,auth,connection,desktop,modifierMode){j->
+        when(j.optString("type")) {
+            "status"->{
+                val next=j.optString("state");val previousError=status=="error"
+                if(!previousError||next=="connected")status=next
+                if(next=="connected")detail=""
+                if(j.optString("message").isNotEmpty()&&(!previousError||detail.isEmpty()))detail=j.optString("message")
+                if(next in setOf("error","disconnected"))requiredFields=emptyList()
+                if(next=="error" && j.optInt("code") in setOf(0x301,0x303))model.checkSession(auth)
+            }
+            "audio"->audioStatus=when(j.optString("state")){"receiving"->"Receiving remote audio";"muted"->"Remote audio muted";"unavailable"->"Audio unavailable in this WebView";"blocked"->"Audio playback could not start";else->"Waiting for a remote audio stream"}
+            "authCheck"->model.checkSession(auth)
+            "geometry"->{geometry="${j.optInt("width")} × ${j.optInt("height")} · ${(j.optDouble("scale")*100).roundToInt()}%";viewMode=j.optString("view","fit")}
+            "modifiers"->{val a=j.getJSONArray("held");modifiers=(0 until a.length()).map{a.getInt(it)}.toSet()}
+            "released"->{modifiers=emptySet();drag=false}
+            "pointerReleased"->drag=false
+            "clipboard"->{received=j.optString("text");clipStatus="Received plain text from the remote session."}
+            "clipboardStatus"->clipStatus=j.optString("message")
+            "required"->requiredFields=RemoteCredentials.fields(j.getJSONArray("fields"))
+            "requiredDone"->requiredFields=emptyList()
+            "scriptWarning"->scriptWarning=true
+            "resolution"->{val size="${j.optInt("width")} × ${j.optInt("height")}";resolutionStatus=when(j.optString("state")) {
+                "applied"->"Desktop Size Applied: $size"
+                "unsupported"->"Requested $size; the server did not accept live resizing. Pan/zoom remains available. Reconnect to request this size at sign-in."
+                else->"Requesting desktop size: $size…"
+            }}
+        }
+    }}
+    LaunchedEffect(showBars){activity.setSessionBars(showBars)}
+    DisposableEffect(Unit){onDispose{activity.setSessionBars(null)}}
+    DisposableEffect(controller){
+        activity.activeRemote=controller
+        onDispose{
+            // Retain the controller until asynchronous closure completes so Activity destruction
+            // can wait for teardown even when Compose has already removed this screen.
+            controller.dispose{if(activity.activeRemote===controller)activity.activeRemote=null}
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+    SideEffect{if(status in setOf("connecting","waiting","credentials","connected","unstable"))activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
+    SideEffect{controller.chromeState(controls,showBars)}
+    LaunchedEffect(debugViewport,controller){while(debugViewport){controller.command("inspectDisplay");debugGeometry=controller.geometryDiagnostics();kotlinx.coroutines.delay(500)}}
+    BackHandler{if(controls){controls=false;if(tab=="Clip")controller.hideKeyboard()}else disconnect=true}
+    val enabled=!ending && status in setOf("connected","unstable")
+    fun cmd(type:String,key:String,value:Any){controller.command(JSONObject().put("type",type).put(key,value))}
+    fun reconnect(){
+        if(ending)return
+        ending=true;controls=false;status="connecting"
+        controller.dispose {if(model.remote===connection&&model.session===auth){attempt++;ending=false}}
+    }
+    fun endSession(){
+        if(ending)return
+        ending=true;disconnect=false;controls=false;status="disconnecting"
+        controller.dispose{model.closeRemote(remoteEpoch)}
+    }
+    fun configure(value:DesktopSettings){desktop=value;displayStore.write(auth.server.toString(),connection,value);controller.configure(value)}
+    fun copyDiagnostics(){(activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid diagnostics",controller.diagnostics()+"\n"+model.navigationDiagnostics()));diagnosticsCopied=true}
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(
+        if(showBars)WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.captionBar
+    ).imePadding()) {
+        key(attempt){AndroidView(factory={controller.view},modifier=Modifier.fillMaxSize())}
+        if(BuildConfig.DEBUG&&debugViewport) {
+            Box(Modifier.matchParentSize().border(2.dp,MaterialTheme.colorScheme.primary))
+            Surface(modifier=Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(8.dp).widthIn(max=350.dp).semantics{contentDescription="Viewport diagnostics"}.clickable{debugViewport=false},color=MaterialTheme.colorScheme.surface.copy(alpha=.92f)) {
+                Text("Viewport diagnostics · tap to hide\n$debugGeometry",Modifier.padding(8.dp),style=MaterialTheme.typography.labelSmall)
+            }
+        }
+        if(status !in setOf("connected","credentials")&&!controls) Surface(shape=RoundedCornerShape(20.dp),modifier=Modifier.align(Alignment.Center).padding(24.dp).widthIn(max=340.dp)) {
+            Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                if(status in setOf("connecting","waiting","unstable","disconnecting"))CircularProgressIndicator(Modifier.size(28.dp))
+                Text(when(status){"connecting","waiting"->if(attempt>0)"Reconnecting…" else "Establishing remote session…";"unstable"->"Waiting for the network…";"disconnecting"->"Disconnecting…";"error"->"Connection failed";else->"Session disconnected"},style=MaterialTheme.typography.titleMedium)
+                Text(connection.name)
+                if(detail.isNotEmpty())Text(detail,style=MaterialTheme.typography.bodySmall)
+                if(status in setOf("error","disconnected"))Button(onClick={reconnect()},enabled=!ending){Text("Reconnect")}
+                TextButton(onClick={endSession()},enabled=!ending){Text("Back to connections")}
+            }
+        }
+        if(controls) {
+            // A visible scrim consumes outside taps; no full-screen overlay exists when closed.
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha=.42f)).clickable {controls=false;if(tab=="Clip")controller.hideKeyboard()})
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.systemGestures))) {
+            Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface,
+                modifier=Modifier.align(Alignment.BottomCenter).padding(8.dp).widthIn(max=460.dp).fillMaxWidth().heightIn(max=maxHeight*.84f)
+                    .clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},indication=null){}) {
+                val panelScroll=rememberScrollState()
+                LaunchedEffect(tab){panelScroll.scrollTo(0)}
+                Column(Modifier.padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text("Session Controls",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                        TextButton(onClick={controls=false;if(tab=="Clip")controller.hideKeyboard()}){Text("Close")}
+                    }
+                    Row(Modifier.fillMaxWidth()) {listOf("Mouse","Keys","Display","Session","Clip").forEach{label->
+                        Surface(onClick={tab=label},color=if(tab==label)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            shape=RoundedCornerShape(8.dp),modifier=Modifier.weight(1f).semantics{selected=tab==label}) {
+                            Box(Modifier.heightIn(min=44.dp).padding(vertical=12.dp),contentAlignment=Alignment.Center){Text(label,style=MaterialTheme.typography.labelMedium)}
+                        }
+                    }}
+                    HorizontalDivider(Modifier.padding(vertical=10.dp))
+                    Column(Modifier.weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        when(tab) {
+                            "Mouse"->{
+                                Text("Mouse & Navigation",style=MaterialTheme.typography.titleSmall)
+                                Controls {
+                                    listOf("Trackpad" to "trackpad","Direct Touch" to "direct","Pan" to "pan").forEach{(name,value)->
+                                        Action(name,enabled,mode==value){mode=value;cmd("mode","mode",value)}
+                                    }
+                                }
+                                Text(when(mode){"trackpad"->"One finger moves the pointer; tap to click, double-tap to double-click. Move two fingers together to scroll, pinch to zoom, or tap with two fingers to right-click. The view follows the pointer at its edges.";"direct"->"Tap the desktop to point. Long-press for right click. Two fingers scroll.";else->"Drag to pan. Pinch to zoom around your fingers. Pan mode sends no remote clicks."},style=MaterialTheme.typography.bodySmall)
+                                if(mode=="trackpad") {
+                                    Text("Pointer Speed · ${"%.2f".format(java.util.Locale.ROOT,pointerSpeed)}×",style=MaterialTheme.typography.titleSmall)
+                                    Slider(pointerSpeed,{pointerSpeed=it;cmd("pointerSpeed","value",it)},valueRange=.5f..4f,steps=13,
+                                        onValueChangeFinished={preferences.edit().putFloat("pointer-speed",pointerSpeed).apply()},
+                                        modifier=Modifier.fillMaxWidth().semantics{contentDescription="Pointer speed"})
+                                }
+                                Controls {
+                                    Action("Left Click",enabled){cmd("click","right",false)};Action("Right Click",enabled){cmd("click","right",true)}
+                                    Action(if(drag)"End Drag" else "Drag Lock",enabled,drag){drag=!drag;controller.command("drag")}
+                                    Action("Scroll ↑",enabled){cmd("scroll","up",true)};Action("Scroll ↓",enabled){cmd("scroll","up",false)}
+                                }
+                            }
+                            "Keys"->{
+                                Action("Show Keyboard",enabled){controls=false;controller.keyboard()}
+                                Text("Held Modifiers",style=MaterialTheme.typography.titleSmall)
+                                Text("Tap a modifier to hold it; tap again to release it. Combinations stay active until released.",style=MaterialTheme.typography.bodySmall)
+                                val modifierKeys=listOf("Ctrl" to 0xFFE3,"Alt" to 0xFFE9,"Shift" to 0xFFE1,"Super" to 0xFFEB)
+                                Controls(columns=4) {modifierKeys.forEach{(name,key)->Action(name,enabled,key in modifiers){cmd("modifier","key",key)}}}
+                                Text(if(modifiers.isEmpty())"No modifiers held" else "Held: "+modifierKeys.filter{it.second in modifiers}.joinToString(" + "){it.first},style=MaterialTheme.typography.bodySmall)
+                                Controls(columns=4) {listOf("Tab" to 0xFF09,"Esc" to 0xFF1B,"←" to 0xFF51,"↑" to 0xFF52,"↓" to 0xFF54,"→" to 0xFF53,"Enter" to 0xFF0D,"⌫" to 0xFF08).forEach{(name,key)->Action(name,enabled){cmd("key","key",key)}}}
+                                Controls(columns=2) {Action("Ctrl+Alt+Delete",enabled){cad=true};Action("Release All Keys",enabled){controller.release()}}
+                            }
+                            "Display"->{
+                                Text("View On This Phone",style=MaterialTheme.typography.titleSmall)
+                                ActionRow {
+                                    Action("Fit Screen",enabled,viewMode=="fit",Modifier.weight(1f)){controller.command("fit")}
+                                    Action("Fill Height",enabled,viewMode=="fill",Modifier.weight(1f)){controller.command("fill")}
+                                    Action("Actual Size",enabled,viewMode=="actual",Modifier.weight(1f)){controller.command("one")}
+                                }
+                                ActionRow {
+                                    Action("Zoom −",enabled,modifier=Modifier.weight(1f)){cmd("zoom","factor",.8)}
+                                    Action("Zoom +",enabled,modifier=Modifier.weight(1f)){cmd("zoom","factor",1.25)}
+                                }
+                                Text("Remote: ${geometry.substringBefore(" · ")}\nView: ${viewMode.replaceFirstChar{it.uppercase()}} · ${geometry.substringAfter(" · ","—")}",style=MaterialTheme.typography.bodySmall)
+                                Text("Fit centers the whole desktop. Fill height reaches the top and bottom; pan to reach the sides. Actual size is one remote pixel per phone pixel. Pinch to zoom in Trackpad or Pan mode.",style=MaterialTheme.typography.bodySmall)
+                                Controls(columns=4) {listOf("Pan ←" to(-1 to 0),"Pan →" to(1 to 0),"Pan ↑" to(0 to -1),"Pan ↓" to(0 to 1)).forEach{(name,xy)->Action(name,enabled){controller.command(JSONObject().put("type","pan").put("x",xy.first).put("y",xy.second))}}}
+                                HorizontalDivider()
+                                Text("Remote Desktop Resolution",style=MaterialTheme.typography.titleSmall)
+                                Row(verticalAlignment=Alignment.CenterVertically){Switch(desktop.automatic,{configure(desktop.copy(automatic=it))},modifier=Modifier.semantics{contentDescription="Auto-resize remote desktop"});Text("Auto-resize",Modifier.padding(start=10.dp))}
+                                Action("Choose Resolution"){controller.release();resolutionPanel=true}
+                                Text("Remote resolution is separate from local zoom. Auto follows rotation and keyboard space; it needs server support.",style=MaterialTheme.typography.bodySmall)
+                                HorizontalDivider()
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Switch(showBars,{showBars=it;preferences.edit().putBoolean("show-system-bars",it).apply()},modifier=Modifier.semantics{contentDescription="Show Android system bars"})
+                                    Text("Show System Bars",Modifier.padding(start=10.dp))
+                                }
+                                Text("Off uses the full window. Edge swipes still reveal Android navigation. Pan can bring desktop edges clear of a camera cutout.",style=MaterialTheme.typography.bodySmall)
+                            }
+                            "Session"->{
+                                Text(connection.name,style=MaterialTheme.typography.titleLarge)
+                                Text("${status.replaceFirstChar{it.uppercase()}} · WebSocket",color=MaterialTheme.colorScheme.primary)
+                                Text("Remote Desktop: ${geometry.substringBefore(" · ")}")
+                                Text("Local Zoom: ${geometry.substringAfter(" · ","—")}")
+                                Text("View: ${viewMode.replaceFirstChar{it.uppercase()}} · ${if(desktop.automatic)"Auto resolution" else "Custom resolution"}",style=MaterialTheme.typography.bodySmall)
+                                if(resolutionStatus.isNotEmpty())Text(resolutionStatus,style=MaterialTheme.typography.bodySmall)
+                                if(detail.isNotEmpty())Text(detail,style=MaterialTheme.typography.bodySmall)
+                                if(scriptWarning)Text("A script warning was recorded. Copy diagnostics if display or input is affected.",style=MaterialTheme.typography.bodySmall)
+                                Controls {Action("Reconnect",!ending){reconnect()};Action("Disconnect",!ending){disconnect=true};Action(if(diagnosticsCopied)"Diagnostics Copied" else "Copy Diagnostics"){copyDiagnostics()}}
+                                if(BuildConfig.DEBUG)Action(if(debugViewport)"Hide Viewport Diagnostics" else "Show Viewport Diagnostics"){debugViewport=!debugViewport;controls=false}
+                                Text("Reconnect opens a new tunnel and may open a new remote session.",style=MaterialTheme.typography.bodySmall)
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Switch(audioEnabled,{audioEnabled=it;preferences.edit().putBoolean("remote-audio",it).apply();cmd("audio","enabled",it)},modifier=Modifier.semantics{contentDescription="Remote audio"})
+                                    Text("Remote Audio",Modifier.padding(start=10.dp))
+                                }
+                                Text(audioStatus,style=MaterialTheme.typography.bodySmall)
+                                Text("Sound needs audio enabled in the saved Guacamole connection and remote system. Use Android media volume.",style=MaterialTheme.typography.bodySmall)
+                            }
+                            "Clip"->ClipboardContent(activity,received,clipStatus,enabled){cmd("clipboard","text",it)}
+                        }
+                    }
+                    if(panelScroll.canScrollForward)Text("Swipe up for more controls",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=8.dp))
+                }
+            }
+        }
+        } else FloatingControl(preferences){controller.command("pointerRelease");controls=true}
+    }
+    if(disconnect)SessionConfirmation("Disconnect from this desktop?","Your Guacamole login stays active. You will return to Connections.","Disconnect",{disconnect=false}){endSession()}
+    if(cad)SessionConfirmation("Send Ctrl+Alt+Delete?","This goes to ${connection.name}.","Send",{cad=false}){controller.command("cad");cad=false}
+    if(resolutionPanel)DesktopSizePanel(desktop,{resolutionPanel=false}){configure(it);resolutionPanel=false}
+    if(requiredFields.isNotEmpty())RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}
+}
+
+/** Equal cells preserve alignment across rows, including a partially filled final row. */
+@Composable private fun Controls(columns:Int=3,content:@Composable ()->Unit) {
+    androidx.compose.ui.layout.Layout(content=content,modifier=Modifier.fillMaxWidth()) {items,constraints->
+        val gap=8.dp.roundToPx()
+        val count=columns.coerceAtMost(((constraints.maxWidth+gap)/(64.dp.roundToPx()+gap)).coerceAtLeast(1))
+        val width=((constraints.maxWidth-gap*(count-1))/count).coerceAtLeast(0)
+        val cells=items.map{it.measure(constraints.copy(minWidth=width,maxWidth=width,minHeight=0))}
+        val rows=cells.chunked(count);val heights=rows.map{row->row.maxOf{it.height}}
+        layout(constraints.maxWidth,heights.sum()+gap*(rows.size-1).coerceAtLeast(0)) {
+            var y=0
+            rows.forEachIndexed{index,row->row.forEachIndexed{x,item->item.placeRelative(x*(width+gap),y+(heights[index]-item.height)/2)};y+=heights[index]+gap}
+        }
+    }
+}
+@Composable private fun ActionRow(content:@Composable RowScope.()->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),content=content)}
+@Composable private fun Action(text:String,enabled:Boolean=true,active:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit){
+    OutlinedButton(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(8.dp),modifier=modifier.heightIn(min=48.dp).semantics{selected=active;if(text=="⌫")contentDescription="Backspace"},
+        colors=ButtonDefaults.outlinedButtonColors(containerColor=if(active)MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent),
+        contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){Text(text,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}
+}
+@Composable private fun ClipboardContent(context:Context,received:String,status:String,enabled:Boolean,send:(String)->Unit) {
+    var outgoing by remember{mutableStateOf("")};var copied by remember(received){mutableStateOf(false)}
+    Text("Plain-text Clipboard",style=MaterialTheme.typography.titleSmall)
+    Text("Android → remote: paste or type here, then send.",style=MaterialTheme.typography.bodySmall)
+    OutlinedTextField(outgoing,{outgoing=it.take(65536)},label={Text("Text to send")},modifier=Modifier.fillMaxWidth(),maxLines=4)
+    Action("Send To Remote",enabled){send(outgoing)}
+    HorizontalDivider()
+    Text("Remote → Android: copy on the remote, then copy the received text here.",style=MaterialTheme.typography.bodySmall)
+    OutlinedTextField(received,{},readOnly=true,label={Text("Received remote text")},modifier=Modifier.fillMaxWidth(),maxLines=4)
+    Action(if(copied)"Copied Locally" else "Copy Received Text",received.isNotEmpty()){(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid remote text",received).apply{description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}});copied=true}
+    Text(status,style=MaterialTheme.typography.bodySmall)
+    Text("Server clipboard restrictions apply. The Android clipboard is never monitored.",style=MaterialTheme.typography.bodySmall)
+}

@@ -1,0 +1,58 @@
+GuacAndroid third-party notices
+
+Apache Guacamole / guacamole-common-js 1.6.0
+Copyright 2020 The Apache Software Foundation
+https://guacamole.apache.org/
+Apache License 2.0; full upstream LICENSE and NOTICE retained in guacamole/.
+The same files are included in the APK's assets/session directory.
+Official JavaScript modules are unmodified, concatenated in sorted filename order
+after common/license.js. GuacAndroid's session.js is separate application glue.
+
+AndroidX / Jetpack Compose
+Copyright The Android Open Source Project
+https://developer.android.com/jetpack/androidx
+Apache License 2.0. Versions are pinned in app/build.gradle.kts.
+
+Kotlin standard library and kotlinx.coroutines
+Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+https://kotlinlang.org/ ; https://github.com/Kotlin/kotlinx.coroutines
+Apache License 2.0.
+
+OkHttp 4.12.0 and Okio 3.6.0
+Copyright Square, Inc.
+https://github.com/square/okhttp ; https://github.com/square/okio
+Apache License 2.0.
+
+JetBrains annotations
+Copyright JetBrains s.r.o.
+https://github.com/JetBrains/java-annotations
+Apache License 2.0.
+
+The full Apache License 2.0 text is supplied in guacamole/LICENSE.
+Additional upstream META-INF license metadata is retained by the Android build
+where provided. This project makes no claim to Apache or RealVNC trademarks.
+No RealVNC code, branding or proprietary assets are included.
+
+Test-only dependencies: JUnit 4.13.2 (EPL 1.0), Hamcrest (BSD), JSON-java
+20250517 (public domain), AndroidX Test (Apache 2.0), MockWebServer 4.12.0
+(Apache 2.0). They are not packaged in the user application APK.
+
+TweetNaCl Java 1.1.3 (org.purejava:tweetnacl-java)
+https://github.com/purejava/tweetnacl-java
+MIT license; full copyright and permission notice in TWEETNACL-LICENSE.txt.
+Used only for Cloudflare Access's authenticated encrypted browser transfer.
+Maven Central JAR SHA-256 verified against the repository's .sha256 file:
+f8183834cf6ba36c019f6246cd5fef5db0723a72b85670792d45aa9d7c2e6c0c
+Pinned to Java 17 compatible 1.1.3; upstream 1.1.4 switches to Java 25.
+
+Cloudflare Access protocol implementation references cloudflared 2026.9.3:
+token/token.go, token/transfer.go, token/encrypt.go, carrier/carrier.go.
+https://github.com/cloudflare/cloudflared/tree/2026.9.3
+Copyright Cloudflare, Inc.; Apache 2.0 (CLOUDFLARED-LICENSE.txt).
+Cloudflared itself is not packaged or required on the phone.
+
+The test-only NaCl known-answer fixture is derived from libsodium 1.0.20
+test/default/box.c and box.exp. https://github.com/jedisct1/libsodium/tree/1.0.20
+ISC license; LIBSODIUM-TEST-LICENSE.txt. These are public test keys, not credentials.
+
+Complete resolved runtime versions, license evidence and embedded notices: RUNTIME-NOTICES.txt. Also includes Guava ListenableFuture, JSpecify and kotlinx.serialization (Apache 2.0). The original GuacAndroid vector launcher artwork uses no Apache or RealVNC logos; Android system fonts are not redistributed.

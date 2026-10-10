@@ -1,0 +1,54 @@
+# GuacAndroid
+
+An unofficial Android client for Apache Guacamole with touch-friendly remote desktop controls.
+
+Use the computers already configured on your Guacamole server. GuacAndroid adds native profile and connection management, a floating control menu, trackpad and direct-touch input, keyboard modifiers, clipboard text, and practical zoom and desktop-size controls. No Android companion, custom Guacamole extension, modified WAR or server-side CORS change is required.
+
+GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
+
+**Preparation status:** 1.0.0 is the proposed initial release. This local source candidate is awaiting owner license/signing approval and final phone verification. No public release is asserted. See [release checklist](RELEASE_CHECKLIST.md).
+
+## Install
+
+The intended public download is a signed APK in this project's Releases section. Download only from the repository identified by the maintainer and compare its SHA-256 checksum with the release notes. Android may ask you to allow installation from the browser or file manager you used; no Android Studio, ADB or companion app is needed. Turn that installer permission off again when finished if desired.
+
+Unsigned APKs and artifacts marked NOT-FOR-DISTRIBUTION are not public releases. No permanent public signing key has yet been approved. See [signing and migration](docs/SIGNING.md) before updating from a development installation.
+
+Requires Android 8.0 (API 26) or later, an up-to-date Android System WebView, and an HTTPS Guacamole server with a trusted certificate and working WebSocket proxying. All four Android ABIs are included (ARM64, ARMv7, x86_64 and x86); no emulator-only architecture restriction. LAN access on Android 17 may require its local-network permission.
+
+## Connect
+
+1. Add a server profile, such as `https://guacamole.example.com:8443/remote/`. Include the complete deployment path.
+2. If Cloudflare Access protects the server, use Continue in browser, complete the provider's sign-in and approval, then return to the app.
+3. Enter your Guacamole username and password. Passwords and Guacamole tokens are not saved across app process restarts.
+4. Select a computer. Folders and multiple data sources are combined without a database-selection screen.
+5. Open the floating menu for Mouse, Keys, Display, Session and Clip controls. Drag the menu button when it is in the way.
+
+Disconnect closes the remote tunnel and returns to authenticated Connections. Log out ends the app's Guacamole account session and clears its remembered Cloudflare grant. It does not sign the external browser out of unrelated sessions.
+
+## Controls
+
+- **Trackpad:** one finger moves the pointer; tap/double-tap click. Move two fingers together to scroll, tap with two fingers to right-click, or pinch/spread to zoom. Lift both fingers before changing a gesture's action. Pointer speed is adjustable.
+- **Direct Touch:** point at the visible desktop; long-press for right-click. **Pan:** move the view without remote clicks; pinch to zoom.
+- **Keys:** show Android's keyboard, toggle Ctrl/Alt/Shift/Super, send special keys or release all held keys. The current UI uses sticky modifiers. Safety transitions release input.
+- **Display:** Fit Screen shows the whole desktop; Fill Height permits horizontal pan; Actual Size maps one remote pixel to one physical phone pixel. Local zoom does not change remote resolution. Manual sizes and optional auto-resize require remote/server resize support.
+- **Session:** resolution, zoom, transport, audio status, safe diagnostics, explicit reconnect and disconnect.
+- **Clip:** explicitly send plain text or copy text received from the remote. Server clipboard restrictions apply; the app never monitors the Android clipboard.
+
+## Compatibility and limits
+
+The official Apache Guacamole 1.6.0 JavaScript renderer is bundled locally. APIs follow tagged 1.6.0 source. Prior development testing demonstrated username/password, Cloudflare gateway sign-in, WebSocket and RDP against one existing deployment; the release preparation's automated remote tests use a synthetic protocol fixture. An unmodified stock-server matrix has not been established. Do not interpret screenshots as server-compatibility proof.
+
+Only WebSocket tunneling is implemented; there is no HTTP tunnel fallback. Public builds require HTTPS/WSS with normal certificate validation. HTTP is limited to the emulator host in debug builds. Guacamole's own SAML/OIDC/MFA challenge submission, arbitrary identity gateways, custom/FedRAMP Cloudflare domains, file transfer, microphone, drive/printer redirection and administration are not implemented. Cloudflare policies can reject the provider-specific browser transfer.
+
+Remote audio uses Apache's PCM player when a server supplies it. A synthetic stream was verified; live RDP audio was not established and remains a limitation. Automatic desktop resize depends on server connection settings. Backgrounding interrupts the remote tunnel; reconnect is explicit and may open a new remote session. Physical-phone rendering/insets and touch feel require final owner verification; emulator success does not prove every GPU/device combination works.
+
+## Build and contribute
+
+See [BUILDING](docs/BUILDING.md), [CONTRIBUTING](CONTRIBUTING.md), [PRIVACY](PRIVACY.md), [SECURITY](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The proposed project license is Apache-2.0; it is **not yet approved**. Consult [LICENSE](LICENSE) and [LICENSE.proposed.txt](LICENSE.proposed.txt).
+
+Use this repository's Issues tab for ordinary bugs once published. Never attach real server addresses, usernames, connection names, credentials, tokens or private desktop content. Security reports belong in the private reporting channel described in SECURITY.md.
+
+## Screenshots
+
+The [screenshots](docs/screenshots/README.md) show the actual app with deliberately synthetic profiles and a protocol-test desktop. They contain no personal server or remote-computer content.

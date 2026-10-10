@@ -1,0 +1,5 @@
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#101619; touch-action:none; }
+#viewport { position:absolute; inset:0; overflow:hidden; }
+#stage { position:absolute; }
+#screen { position:absolute; top:0; left:0; pointer-events:none; }
+.input-plane { position:absolute; top:0; left:0; touch-action:none; }

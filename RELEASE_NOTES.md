@@ -5,4 +5,4 @@
 - Closed tunnels now dismiss their password prompt and report a clear failure instead of leaving a misleading loading screen.
 - Preserved background connections, smooth scrolling, Scroll speed, encrypted saved account passwords, profiles and settings.
 
-Install over the existing normal app without uninstalling. Package and original signing certificate are unchanged; versionCode increases to 14. Remote VNC passwords are not stored. Phone acceptance and approval are required before publication. See docs/MAINTENANCE-1.0.3.md for validation and remaining limitations.
+Install over the existing normal app without uninstalling. Package and original signing certificate are unchanged; versionCode increases to 16. Remote VNC passwords are not stored. Phone acceptance and approval are required before publication. See docs/MAINTENANCE-1.0.3.md for validation and remaining limitations.

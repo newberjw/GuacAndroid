@@ -1,53 +1,37 @@
-# GuacAndroid 1.0.3 VNC follow-up
+# GuacAndroid 1.0.3 maintenance candidate
 
-Prepared 2026-10-10. Local phone-test candidate; not published.
+Prepared locally; final validation updated 2026-10-11. **Not published.**
 
-## Baseline and scope
+## Upgrade compatibility
 
-1.0.2/code 11 (`90956b0`) → 1.0.3/code 14 (code 12 initial fix and code 13 diagnostic APK retained), branch `maintenance/vnc-followup-1.0.3`. Existing package `dev.guacandroid`, production release variant, original certificate, profiles and storage retained. No server configuration, container, connection definition, renderer library or signing key changed. No new permission or dependency.
+1.0.2/code 11 (`90956b0`) → 1.0.3/code 16, branch `maintenance/vnc-followup-1.0.3`. Code 12 initialization fix and code 13–15 investigation artifacts remain recoverable. Package `dev.guacandroid`, non-debuggable release variant, profiles, Keystore-backed credentials and settings retained. No new permission or dependency.
 
 Certificate SHA-256: `c527d0eafe4272c0e9c90903a49a8b179a83be718cd0262f3357343a2187062f`.
 
-## Investigation and correction
+## VNC initialization correction
 
-The owner reproduced the laptop failure after 1.0.2. A live emulator attempt with the owner entering the VNC password showed a WebSocket opening and a remote credential prompt, followed by a normal-code WebSocket close at 1 second. The password was submitted at 33 seconds to an already closed tunnel. No desktop dimensions arrived; readiness timed out at 78 seconds. This was not rendered desktop content behind an overlay.
+The original live attempt closed its WebSocket at 1 second while awaiting the remote password; the password was submitted at 33 seconds to an already closed tunnel. No desktop frame arrived. The app's input cleanup unconditionally sent a zero-button mouse packet during the password challenge. Tagged guacd 1.6.0 source accesses the VNC render thread before its later initialization. Premature input and the close timing were confirmed; the precise native termination mechanism was inferred, not established from a crash dump.
 
-GuacAndroid's `release()` unconditionally sent a zero-button mouse packet, including from `onrequired`, focus loss and input-helper setup before any usable display. Apache Client intentionally permits sending during WAITING so argv credentials can work; it does not guard application mouse cleanup against premature input. On the installed guacd 1.6.0, the VNC mouse handler accesses the render thread before its later initialization. Read-only logs showed the VNC child removed at the challenge; no process signal/crash dump was inspected. The premature client input is confirmed; the exact native termination mechanism is inferred from the tagged source and timing.
+Mouse/key/clipboard-send/live-size operations now wait for a connected protocol and a positive-sized flushed frame without a pending challenge. Apache's handshake, sync and argument streams continue unchanged. Local cleanup still releases local state, but it does not inject premature input. A closed tunnel dismisses its password prompt even with a normal WebSocket close code; stale submissions are rejected. The native readiness watchdog restarts after credential submission and reports failure rather than timed false success.
 
-A stricter synthetic VNC peer now closes when it receives mouse/key/resize before authentication. The old APK failed this regression with the same post-password loading outcome. Both the existing early-sync ordering and required-before-any-sync ordering are covered.
+The owner subsequently entered the password and confirmed the real laptop desktop appeared. A strict synthetic VNC peer reproduces the old failure by closing on premature mouse/key/resize input. It passes with the correction in both early-sync and required-before-sync orderings, with wrong-password and saved-password paths covered.
 
-The patch:
+Official references: [VNC input handler](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/input.c), [VNC initialization](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/vnc.c).
 
-- Allows protocol handshake, pings, image acknowledgements and argv credential streams throughout initialization, using Apache's existing implementation unchanged.
-- Defers remote mouse/key/clipboard-send/live-size operations until the protocol is connected AND a positive-sized frame has flushed with no pending challenge.
-- Keeps local input cleanup active, but sends no synthetic release packet into a not-yet-initialized remote desktop.
-- Handles an unexpected CLOSED tunnel even when its WebSocket close status is normal. It clears the credential prompt, rejects stale submissions and shows an explicit error without silently reconnecting.
-- Restarts the native readiness watchdog after credential submission as a fallback if JavaScript stops responding. Timeout is failure, never a timed claim of success.
-- Records only credential-challenge count/submission stage; no values or protocol payloads enter diagnostics.
+## Pointer correction and live clarification
 
-Account authentication/encrypted password storage, background ownership/service, scroll behavior, view geometry and Apache 1.6.0 bundle are preserved. Remote VNC passwords remain in memory only and are never saved as Guacamole account passwords.
+A separate zero-duration touch defect could leave a non-finite retained pointer. The app wrapper now preserves the last valid coordinate and allows later movement to recover, including safe button release. Apache's library remains unchanged. Old-build failure and corrected-build recovery were demonstrated in JavaScript and an actual emulator WebView.
 
-Official references: [VNC input](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/input.c), [display thread](https://github.com/apache/guacamole-server/blob/1.6.0/src/libguac/display-render-thread.c), [VNC initialization](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/vnc.c), [stock argument submission](https://github.com/apache/guacamole-client/blob/1.6.0/guacamole/src/main/frontend/src/app/client/types/ManagedClient.js).
+The remaining reported freeze was clarified by the owner: holding and dragging the PC mouse in the emulator moves the live laptop pointer; PC mouse hover was not a simulated finger gesture. Unchanged accessibility cursor bounds were misleading. Code 15 recorded real coordinate/cursor updates and accepted socket writes on the same live tunnel. See VNC-INPUT-FOLLOWUP.md for evidence, diagnostic privacy and testing limits.
 
-## Initialization-fix validation (code 12)
+## Validation and preserved behavior
 
-- PASS: signed release build, 27 JVM tests, 46 JavaScript tests, lint 0 errors / 37 existing warnings.
-- PASS: both new JavaScript regression cases failed before the fix and passed afterward.
-- PASS: strict VNC emulator fixture failed on the old APK and passed with the fix; required-before-sync, early sync, wrong password and preconfigured-password paths.
-- PASS: repeated credential/reconnect/disconnect readiness checks; trackpad pinch/scroll/right-click tests.
-- PASS: APK package/version/non-debuggable flags, original certificate comparison, HTTPS and backup rules, four ABIs and unchanged Apache bundle hash.
-- PASS: background lifecycle and recording input/layout suites. Five focused emulator suites pass in total, including native keyboard, live tunnel retention, notification actions and explicit reconnect.
-- PASS: normal 1.0.2 → 1.0.3 installation with -r. Full profiles/control/display/encrypted-password preference maps preserved; dummy saved password decrypts with its existing Keystore key; both speed settings preserved. Synthetic records removed and original settings restored. Existing real account automatically signed in and opened Connections after upgrade.
-- PASS: owner entered the remote VNC password on 1.0.3 and confirmed the live laptop desktop appeared. Diagnostics report Connected with a 1920 × 1200 desktop.
-- FOLLOW-UP: owner reported no control despite browser control with the same password. Code 14 now guards a reproducible non-finite trackpad position that pinned later movements to the upper-left. The old build fails and corrected build passes the real-WebView regression. See VNC-INPUT-FOLLOWUP.md for code 14 validation and the pending real-laptop check.
+- PASS: final signed code 16 build, 27 JVM tests, lint with 0 errors / 37 existing warnings; 50 JavaScript tests on unchanged code 15 input code.
+- PASS: three focused code 15 emulator suites covering invalid-pointer recovery, interactive VNC authentication/input and trackpad pinch/scroll/right-click.
+- PASS: original package/certificate, higher versionCode and four phone/emulator ABIs. Code 16 differs from tested code 15 only in version metadata and documentation.
+- PASS: code 12 upgrade compared complete profile/control/display/encrypted-password maps and decrypted dummy saved credentials with the existing key. Later code 13/14/15 upgrades retained saved account sign-in and profiles without uninstalling.
+- PASS: owner-confirmed live VNC password entry, rendering and trackpad movement on the existing API 37 emulator. Its connected code 15 session remains open to avoid another password entry just for a normal version label.
+- NOT TESTED: physical-phone VNC input or installation of code 16 on the owner's phone; arbitrary real-laptop clicks/typing/clipboard; other VNC implementations and Android versions. Test those in a harmless target before publication.
+- PRIOR LIMITATION: code 13 background retention checks passed through task removal, but that complete suite failed at its last Disconnect and exit UI lookup. This was not rerun or relabeled as a full pass.
 
-Emulator is the existing API 37 phone; synthetic tests run in the isolated verification package and use dummy credentials. Physical-phone behavior, other VNC implementations and other Android versions still require verification. Transport remains WebSocket-only. No publication is authorized.
-
-## Code 14 pointer correction
-
-The final candidate rejects invalid helper coordinates before they can corrupt retained pointer state, preserving button release at the last valid position. The official Apache bundle is unchanged. Code 14 passes the signed build, 27 JVM tests, 49 JavaScript tests, lint (0 errors / 37 existing warnings), and three focused emulator suites: InvalidPointerTest, VncChallengeTest and TrackpadGestureTest. Normal code 13 upgraded in place; saved account sign-in and the existing connection list returned. Live laptop acceptance and physical-phone control remain pending; no new claim of complete background-suite success is made.
-
-
-## Live acceptance correction — 2026-10-11
-
-Code 14 still fails real-laptop pointer control. Its finite-coordinate guard passes regression tests but is not a resolution of the reported freeze. Input counts show valid, unblocked forwarding; diagnostic code 15 adds narrowly scoped movement/cursor/send-queue counters to locate the remaining failure. No publication is authorized. See VNC-INPUT-FOLLOWUP.md.
+Account password saving, Cloudflare authorization, background ownership/service, scrolling and speed settings, geometry, keyboard, clipboard and the bundled Apache 1.6.0 implementation are preserved. Remote VNC passwords remain memory-only. Transport is WebSocket-only. No server changes or publication are authorized.

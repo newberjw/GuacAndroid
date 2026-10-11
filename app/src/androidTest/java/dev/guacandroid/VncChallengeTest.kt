@@ -37,6 +37,22 @@ class VncChallengeTest {
                 device.findObject(By.text("Continue")).click();ready()
                 assertEquals(argc+1,state().getInt("argumentsReceived"));assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
                 assertFalse(device.hasObject(By.text("Waiting for the remote display…")))
+                // Real touchscreen input immediately after the credential dialog, with letterboxing.
+                val origin=IntArray(2);var width=0;var height=0
+                ui{model.live.controller!!.web.apply{getLocationOnScreen(origin);width=this.width;height=this.height}}
+                val x=origin[0]+width/2;val y=origin[1]+height/2
+                val start=state().getJSONArray("mouse").length()
+                device.swipe(x,y,x+100,y+50,25)
+                await("Trackpad input missing after VNC password"){state().getJSONArray("mouse").length()>start}
+                val moves=state().getJSONArray("mouse")
+                assertTrue("Pointer must move after dialog",(start until moves.length()).any{moves.getJSONArray(it).getInt(0)>960})
+                val clicks=state().getJSONArray("mouse").length();device.click(x,y)
+                await("Tap click missing after VNC password"){val a=state().getJSONArray("mouse");(clicks until a.length()).any{a.getJSONArray(it).getInt(2)==1}}
+                val keyCount=state().getJSONArray("keys").length()
+                ui{model.live.controller!!.keyboard()};SystemClock.sleep(400)
+                device.pressKeyCode(android.view.KeyEvent.KEYCODE_A)
+                await("Keyboard input missing after VNC password"){val a=state().getJSONArray("keys");(keyCount until a.length()).any{a.getJSONArray(it).getInt(0)==97&&a.getJSONArray(it).getInt(1)==1}}
+                ui{model.live.controller!!.hideKeyboard()};SystemClock.sleep(300)
                 val folder=File(context.getExternalFilesDir(null),"background-patch").apply{mkdirs()}
                 device.takeScreenshot(File(folder,"vnc-synthetic-connected.png"));ui{File(folder,"vnc-diagnostics.txt").writeText(model.live.controller!!.diagnostics())}
                 close();assertSame(account,model.session)

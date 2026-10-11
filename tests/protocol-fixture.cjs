@@ -53,6 +53,7 @@ server.on('upgrade',(req,socket)=>{
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: guacamole\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
   const url=new URL(req.url,'http://fixture');state.audioFormats=url.searchParams.getAll('GUAC_AUDIO');state.lastConnection={source:url.searchParams.get('GUAC_DATA_SOURCE'),id:url.searchParams.get('GUAC_ID')};let width=Number(url.searchParams.get('GUAC_WIDTH')),height=Number(url.searchParams.get('GUAC_HEIGHT'));
   const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=['vnc-interactive','vnc-before-sync'].includes(url.searchParams.get('GUAC_ID'));
+  if(vnc){width=1920;height=1200;} // Fixed laptop-like geometry; VNC peer does not support resize.
   const parser=new G.Parser(),streams=new Map(),credentials={};let authenticated=false,buffer=Buffer.alloc(0);
   const send=(...parts)=>socket.write(frame(instruction(...parts)));
   socket.requireCredentials=()=>{authenticated=false;credentials.username=credentials.password='';send('required','username','password');};
@@ -87,7 +88,7 @@ server.on('upgrade',(req,socket)=>{
     if(op==='ack'&&args[0]==='31'&&Number(args[2])===0)state.audioAcks++;
     if(op==='mouse')remember(state.mouse,args.map(Number));
     if(op==='key')remember(state.keys,args.map(Number));
-    if(op==='size'&&authenticated){remember(state.resizes,args.map(Number));width=Math.max(320,Math.min(4096,Number(args[0])));height=Math.max(240,Math.min(4096,Number(args[1])));console.log('Resize requested: '+width+'x'+height);draw();}
+    if(op==='size'&&authenticated&&!vnc){remember(state.resizes,args.map(Number));width=Math.max(320,Math.min(4096,Number(args[0])));height=Math.max(240,Math.min(4096,Number(args[1])));console.log('Resize requested: '+width+'x'+height);draw();}
     if(op==='disconnect')socket.end(Buffer.from([0x88,2,3,232]));
   };
   socket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=2){

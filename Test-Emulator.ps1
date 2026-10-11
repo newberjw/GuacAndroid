@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('BackgroundSessionTest','VncChallengeTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
-    [string[]]$Classes=@('BackgroundSessionTest','VncChallengeTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
+    [ValidateSet('BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [string[]]$Classes=@('BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )
 $ErrorActionPreference='Stop'

@@ -272,3 +272,24 @@ test('explicit input diagnostics report only safe states and event counts',()=>{
     assert.equal(state.mode,'trackpad');assert.ok(!JSON.stringify(state).includes('sensitive-dummy-password'));
     assert.ok(!Object.keys(state).some(k=>['x','y','password','text','key','token'].includes(k)));
 });
+
+test('stationary touchmove in the touchstart millisecond cannot poison remote coordinates',()=>{
+    const {stage,advance,mouseStates}=sessionFixture(),plane=stage.child;
+    plane.dispatch('touchstart',[{clientX:100,clientY:100}]);
+    plane.dispatch('touchmove',[{clientX:100,clientY:100}]); // Same clock tick: official helper calculates 0/0 velocity.
+    advance(16);plane.dispatch('touchmove',[{clientX:120,clientY:110}]);
+    assert.ok(mouseStates.every(s=>Number.isFinite(s.x)&&Number.isFinite(s.y)),'Non-finite coordinates escaped into the official Client');
+    assert.ok(mouseStates.at(-1).x>500&&mouseStates.at(-1).y>400,'A later valid movement must recover');
+    plane.dispatch('touchend',[]);advance(300);
+});
+
+test('zero-duration movement on one axis preserves pointer, clicks, and a following gesture',()=>{
+    const {stage,advance,mouseStates}=sessionFixture(),plane=stage.child;
+    plane.dispatch('touchstart',[{clientX:100,clientY:100}]);
+    plane.dispatch('touchmove',[{clientX:120,clientY:100}]); // Infinity velocity: stationary axis becomes NaN.
+    advance(20);plane.dispatch('touchmove',[{clientX:140,clientY:110}]);plane.dispatch('touchend',[]);advance(300);
+    plane.dispatch('touchstart',[{clientX:200,clientY:200}]);advance(40);plane.dispatch('touchend',[]);advance(300);
+    assert.ok(mouseStates.every(s=>Number.isFinite(s.x)&&Number.isFinite(s.y)));
+    assert.ok(mouseStates.at(-1).y>400,'The stationary axis must recover, not stay at zero');
+    assert.equal(presses(mouseStates).length,1);assert.equal(mouseStates.at(-1).left,false);
+});

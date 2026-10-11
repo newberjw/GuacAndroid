@@ -85,8 +85,8 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
             main.removeCallbacks(timeout)
             val result=runCatching {
                 val j=JSONObject(org.json.JSONTokener(raw).nextValue().toString())
-                val counts=listOf("starts","moves","ends","cancels","forwarded","blocked","epoch","planeWidth","planeHeight").joinToString("; "){"$it=${j.optLong(it,0).coerceAtLeast(0)}"}
-                val flags=listOf("ready","connected","rendered","required","terminal","foreground","hidden","hit").joinToString("; "){"$it=${j.optBoolean(it)}"}
+                val counts=listOf("starts","moves","ends","cancels","forwarded","blocked","invalid","epoch","planeWidth","planeHeight").joinToString("; "){"$it=${j.optLong(it,0).coerceAtLeast(0)}"}
+                val flags=listOf("ready","connected","rendered","required","terminal","foreground","hidden","hit","pointerFinite").joinToString("; "){"$it=${j.optBoolean(it)}"}
                 val mode=j.optString("mode").takeIf{it in setOf("trackpad","direct","pan")}?:"unknown"
                 val block=j.optString("lastBlock").takeIf{it in setOf("none","retired","not-ready","background","gesture")}?:"unknown"
                 "\nInput mode=$mode; last block=$block\n$counts\n$flags"

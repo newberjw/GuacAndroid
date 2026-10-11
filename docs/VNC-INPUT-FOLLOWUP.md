@@ -1,34 +1,38 @@
 # VNC input follow-up — 2026-10-10
 
-Investigation checkpoint, not a public release or completed input fix.
+Local 1.0.3/code 14 candidate, not published. Code 13 diagnostic checkpoint and code 12 initialization fix remain recoverable.
 
-## Evidence
+## Evidence and root cause
 
-- The previous 1.0.3 initialization fix lets the real VNC connection render the live 1920 × 1200 laptop desktop after its interactive password prompt.
-- The owner reports no pointer movement; the normal Guacamole browser client permits control with the same VNC password. Do not assume a view-only password.
-- The live native UI reports Connected, WebSocket, Trackpad and enabled controls. Local zoom works. Button-free pointer probes mostly leave the displayed cursor unchanged. After local Fit/zoom resets one movement appeared; repeated movements remained ineffective. This does not prove the remote accepted input.
-- A stricter synthetic VNC test now uses fixed 1920 × 1200 geometry and checks real Android touch motion, tap and keyboard immediately after the password dialog. Both early-sync and required-before-sync orderings pass. This distinguishes working client test coverage from the unresolved live-server issue.
+The owner confirmed that the laptop's live desktop renders after its VNC password prompt, but trackpad control fails while the same password permits control in the ordinary browser client.
 
-## Diagnostic revision
+On diagnostic code 13, a live snapshot showed 232 touch movements forwarded with zero blocked events, 241 native mouse packets, positive 1920 × 1200 geometry and all readiness flags true. The input surface covered the viewport. Long pointer-only gestures left the cursor at the upper-left corner. This rules out the tested input-readiness gate and a missing touch surface; it does not prove remote application control.
 
-`1.0.3-input-check`, versionCode 13, same `dev.guacandroid` identity and existing signing certificate. Keep the original 1.0.3/code 12 artifacts intact. This revision is for investigation; publication remains prohibited.
+A deterministic reproduction identifies a coordinate defect. Apache 1.6.0 Touchpad calculates acceleration using whole-millisecond elapsed time. A stationary move in the touchstart millisecond produces `0/0`; an axis-only zero-duration move can produce `0*Infinity`. Our wrapper retained the resulting non-finite pointer, poisoning later relative movement. Apache's position constructor subsequently converts NaN coordinates to zero, matching the stuck upper-left cursor.
 
-Copy Diagnostics now obtains an explicit renderer snapshot, with a bounded timeout. It includes native touch-event count, mouse/key packet counts forwarded through the bridge, JavaScript touch/forward/block counts, input mode, readiness/foreground flags and input-plane size/hit-test state. It records no touch positions, key values, typed text, protocol payloads, passwords or tokens. The touch observer never consumes events. No renderer, gesture or transport behavior is replaced.
+The wrapper now rejects non-finite movement before storing it, restores the official helper to the last valid position, and allows later valid movement to recover. Button press/release uses the last valid position so a release is not lost. The bundled Apache library, renderer and protocol implementation are unchanged. Existing scroll, pinch, right-click and cursor-speed paths remain in place.
 
-The new PointerProbeTest is a manual development helper, excluded from the normal regression runner. It requires a live desktop with controls closed and Trackpad already selected. It sends long pointer movements only and records cursor rectangle metadata; completion is not proof of successful remote control.
+This is a confirmed client defect, with before/after test evidence. Final real-laptop acceptance of the correction is pending the owner's separate VNC password; do not infer it solely from synthetic tests.
 
-## Validation and resume
+Official source: [Apache 1.6.0 Mouse.js](https://github.com/apache/guacamole-client/blob/1.6.0/guacamole-common-js/src/main/webapp/modules/Mouse.js).
 
-- PASS: release build, 27 JVM tests, 47 JavaScript tests, lint with 0 errors and 37 existing warnings.
-- PASS: original certificate, package identity, higher versionCode and four phone/emulator ABIs.
-- PASS: expanded VNC challenge/input emulator test and final complete TrackpadGestureTest, including portrait/landscape pinch, right-click, scroll, inverse coordinates and speed output 2/10/34 wheel steps at minimum/default/maximum.
-- INVESTIGATE: earlier gesture runs encountered a test-fixture expiry, an asynchronous right-click assertion, and a tunnel timeout before landscape pinch. The assertion now waits for the actual packet; safe failure snapshots remain. One final pass does not establish that all intermittent timing failures are resolved.
-- PARTIAL: background suite preserved the same client/tunnel through Home, app switching, shade, screen off, 65 seconds in background, Activity recreation and task removal. The complete suite failed when its final UI lookup did not find Disconnect and exit. This is not reported as a full pass.
-- PASS: normal 1.0.3/code 12 upgraded in place to code 13 without uninstalling. Saved account credentials automatically signed in and the existing connection list returned.
-- BLOCKED: diagnostic build is installed and the real laptop is at Remote sign-in. Owner must enter its separate VNC password before live input diagnostics can continue.
-- OPEN: live laptop input root cause and correction. Do not describe the diagnostic revision as a fix.
-- NOT TESTED: physical-phone VNC control in this revision.
+## Diagnostic privacy
 
-After installing the diagnostic revision, resume at the live VNC password prompt with the owner. Use only pointer movement until a harmless test area is authorized for clicking/typing. Copy Diagnostics after a failed gesture to identify whether native touch reached the input plane, which readiness gate blocked it, and whether packets reached the native transport bridge. Do not log or capture raw tunnel traffic.
+Explicit Copy Diagnostics reports event counts, readiness flags, input mode, input-plane dimensions, invalid-coordinate count and a finite-pointer boolean. It excludes pointer positions, key values, typed text, protocol payloads, passwords and tokens. The native observer never consumes input. PointerProbeTest is a development-only helper that sends long pointer movements without clicks or keys and records cursor rectangle metadata; it is excluded from the normal regression runner.
 
-The existing saved account password, Cloudflare authorization, profiles and preferences must remain intact. No server, VNC configuration, browser credentials or signing key changes are needed for this investigation.
+## Validation
+
+- PASS: signed release build, 27 JVM tests, all 49 JavaScript tests; lint 0 errors and 37 existing warnings.
+- PASS: same-millisecond regression fails on the old wrapper and passes with the guard.
+- PASS: InvalidPointerTest reproduces failure in the actual emulator WebView on code 13 and passes on code 14. Dummy credentials and an isolated verification package are used.
+- PASS: code 14 VncChallengeTest and TrackpadGestureTest, including password challenge ordering, post-challenge pointer/key input, portrait/landscape pinch, scroll, right-click and coordinate mapping.
+- PASS: original certificate, package identity, increased versionCode and four phone/emulator ABIs.
+- PASS: normal code 13 upgraded to code 14 with install -r, without uninstalling. The existing encrypted account password automatically signed in and existing profiles/connections returned. The separate VNC password was requested again as intended.
+- PRIOR EVIDENCE: the original code 12 upgrade preserved full profile/preference/encrypted-password maps and decrypted a dummy saved password using the existing key. This full storage comparison was not repeated for code 14.
+- PRIOR LIMITATION: diagnostic code 13 background tests retained the same client/tunnel across Home, app switching, notification shade, screen off, 65 seconds in background, Activity recreation and task removal, but the complete suite failed at its final Disconnect and exit UI lookup. It is not reported as a full pass. Earlier fixture expiry/timing failures are retained in local logs.
+- PENDING: live laptop pointer movement on code 14 after owner enters VNC password. No arbitrary desktop clicking or typing is authorized.
+- NOT TESTED: physical-phone VNC control, other VNC implementations and other Android versions with this correction.
+
+## Phone check
+
+Install the signed code 14 APK over the normal app without uninstalling. Confirm saved account sign-in and preferences remain. Open the VNC connection, enter its remote password, and check repeated pointer movement, tap, right-click, scrolling and pinch in a harmless target. Confirm disconnect returns to Connections and reopening works. No server changes are required.

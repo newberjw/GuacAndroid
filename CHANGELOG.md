@@ -2,6 +2,8 @@
 
 ## 1.0.3 — prepared, unpublished
 
+- Recover safely from zero-duration trackpad movement that could corrupt the retained pointer and pin subsequent input to the upper-left. Preserve scrolling, right-click and pinch gestures.
+
 - Prevent input cleanup, keyboard/mouse actions and live resize requests before a usable remote frame. This corrects a VNC failure caused by sending mouse input while an interactive password prompt was still pending.
 - End the password prompt and show a clear failure if the tunnel closes during initialization, including normal WebSocket close codes. Never submit credentials to an already closed tunnel.
 - Keep a native timeout active after password submission in case the renderer stalls.

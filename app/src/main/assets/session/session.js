@@ -40,12 +40,13 @@
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
     const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
-    const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,lastBlock:'none'};
+    const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,invalid:0,lastBlock:'none'};
     // Explicit diagnostics only: states/counts, never coordinates, key values or credentials.
     window.inputDiagnostics=()=>{
         const r=plane?.getBoundingClientRect?.();
         return {...inputMetrics,mode,epoch:activeInput,ready:inputReady(),connected,rendered:progress.rendered,
             required:progress.required,terminal:progress.terminal,foreground,hidden:document.hidden===true,
+            pointerFinite:Number.isFinite(pointer.x)&&Number.isFinite(pointer.y),
             planeWidth:Math.round(r?.width||0),planeHeight:Math.round(r?.height||0),
             hit:!!plane&&document.elementFromPoint?.(geometry.vw/2,geometry.vh/2)===plane};
     };
@@ -278,8 +279,18 @@
             const block=epoch!==activeInput?'retired':!inputReady()?'not-ready':!foreground?'background':
                 suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll'?'gesture':'none';
             if(block!=='none'){inputMetrics.blocked++;inputMetrics.lastBlock=block;return;}
-            inputMetrics.forwarded++;
             const state=event.state;
+            // Apache Touchpad measures elapsed whole milliseconds. A same-tick move can
+            // yield 0/0 (NaN) or 0*Infinity. Never let that poison our retained pointer.
+            // Restore the helper in its own coordinate space; subsequent motion recovers.
+            // Preserve button-up/down at the last valid point instead of losing a release.
+            if(!Number.isFinite(state.x)||!Number.isFinite(state.y)) {
+                inputMetrics.invalid++;
+                state.x=pointer.x*geometry.scale+(relative||mode==='direct'?0:geometry.x-Math.min(0,geometry.x));
+                state.y=pointer.y*geometry.scale+(relative||mode==='direct'?0:geometry.y-Math.min(0,geometry.y));
+                if(event.type==='mousemove')return;
+            }
+            inputMetrics.forwarded++;
             const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
             const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);
             // Explicit remote coordinates: do not ask Client to scale them a second time.

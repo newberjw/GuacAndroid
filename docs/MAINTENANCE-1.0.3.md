@@ -4,7 +4,7 @@ Prepared 2026-10-10. Local phone-test candidate; not published.
 
 ## Baseline and scope
 
-1.0.2/code 11 (`90956b0`) → 1.0.3/code 12, branch `maintenance/vnc-followup-1.0.3`. Existing package `dev.guacandroid`, production release variant, original certificate, profiles and storage retained. No server configuration, container, connection definition, renderer library or signing key changed. No new permission or dependency.
+1.0.2/code 11 (`90956b0`) → 1.0.3/code 14 (code 12 initial fix and code 13 diagnostic APK retained), branch `maintenance/vnc-followup-1.0.3`. Existing package `dev.guacandroid`, production release variant, original certificate, profiles and storage retained. No server configuration, container, connection definition, renderer library or signing key changed. No new permission or dependency.
 
 Certificate SHA-256: `c527d0eafe4272c0e9c90903a49a8b179a83be718cd0262f3357343a2187062f`.
 
@@ -29,7 +29,7 @@ Account authentication/encrypted password storage, background ownership/service,
 
 Official references: [VNC input](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/input.c), [display thread](https://github.com/apache/guacamole-server/blob/1.6.0/src/libguac/display-render-thread.c), [VNC initialization](https://github.com/apache/guacamole-server/blob/1.6.0/src/protocols/vnc/vnc.c), [stock argument submission](https://github.com/apache/guacamole-client/blob/1.6.0/guacamole/src/main/frontend/src/app/client/types/ManagedClient.js).
 
-## Validation
+## Initialization-fix validation (code 12)
 
 - PASS: signed release build, 27 JVM tests, 46 JavaScript tests, lint 0 errors / 37 existing warnings.
 - PASS: both new JavaScript regression cases failed before the fix and passed afterward.
@@ -39,6 +39,10 @@ Official references: [VNC input](https://github.com/apache/guacamole-server/blob
 - PASS: background lifecycle and recording input/layout suites. Five focused emulator suites pass in total, including native keyboard, live tunnel retention, notification actions and explicit reconnect.
 - PASS: normal 1.0.2 → 1.0.3 installation with -r. Full profiles/control/display/encrypted-password preference maps preserved; dummy saved password decrypts with its existing Keystore key; both speed settings preserved. Synthetic records removed and original settings restored. Existing real account automatically signed in and opened Connections after upgrade.
 - PASS: owner entered the remote VNC password on 1.0.3 and confirmed the live laptop desktop appeared. Diagnostics report Connected with a 1920 × 1200 desktop.
-- OPEN: owner reports no control despite browser control with the same password. Pointer-only follow-up reproduced unreliable/no movement; a local view reset produced one visible movement but subsequent motions remained ineffective. This is not resolved. See VNC-INPUT-FOLLOWUP.md.
+- FOLLOW-UP: owner reported no control despite browser control with the same password. Code 14 now guards a reproducible non-finite trackpad position that pinned later movements to the upper-left. The old build fails and corrected build passes the real-WebView regression. See VNC-INPUT-FOLLOWUP.md for code 14 validation and the pending real-laptop check.
 
 Emulator is the existing API 37 phone; synthetic tests run in the isolated verification package and use dummy credentials. Physical-phone behavior, other VNC implementations and other Android versions still require verification. Transport remains WebSocket-only. No publication is authorized.
+
+## Code 14 pointer correction
+
+The final candidate rejects invalid helper coordinates before they can corrupt retained pointer state, preserving button release at the last valid position. The official Apache bundle is unchanged. Code 14 passes the signed build, 27 JVM tests, 49 JavaScript tests, lint (0 errors / 37 existing warnings), and three focused emulator suites: InvalidPointerTest, VncChallengeTest and TrackpadGestureTest. Normal code 13 upgraded in place; saved account sign-in and the existing connection list returned. Live laptop acceptance and physical-phone control remain pending; no new claim of complete background-suite success is made.

@@ -31,18 +31,13 @@ class MainActivity : ComponentActivity() {
         setContent {GuacTheme {Surface(Modifier.fillMaxSize()) {App(this,model)}}}
         if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid", "Application opened; sensitive diagnostics disabled")
     }
-    override fun onResume() {super.onResume();model.resumeCloudflare()}
+    override fun onStart() {super.onStart();model.live.visible(true)}
+    override fun onResume() {super.onResume();model.resumeCloudflare();model.live.visible(true);if(model.live.controller?.running==true)window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
     override fun onWindowFocusChanged(hasFocus: Boolean) {super.onWindowFocusChanged(hasFocus);if(!hasFocus)activeRemote?.release() else if(sessionBars!=null)applySessionBars()}
-    override fun onStop() {activeRemote?.interrupt();window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop()}
+    override fun onStop() {model.live.visible(false);window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop()}
     override fun onDestroy() {
-        // A destroyed window cannot retain its renderer. Keep the account, close only this desktop,
-        // and never silently create a replacement tunnel if Android replaces the Activity.
-        if(model.remote!=null) {
-            val closing=model.beginWindowClose()
-            val controller=activeRemote
-            if(controller==null)model.finishWindowClose(closing)
-            else controller.dispose{model.finishWindowClose(closing)}
-        } else activeRemote?.dispose()
+        // The process-owned session survives removal/recreation of this window.
+        activeRemote?.detach(this)
         activeRemote=null
         if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid", "Activity destroyed; changingConfiguration=$isChangingConfigurations")
         super.onDestroy()

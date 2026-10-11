@@ -8,13 +8,13 @@ function environment() {
     let time = 1000, sequence = 0;
     const timers = new Map();
     const ctx = {console, Uint8Array, ArrayBuffer, navigator:{platform:'Linux'}, document:{body:{scrollLeft:0,scrollTop:0,offsetLeft:0,offsetTop:0},documentElement:{scrollLeft:0,scrollTop:0}}, Date:class extends Date {constructor(){super(time);} static now(){return time;}}};
-    ctx.window = ctx;
+    ctx.window = ctx;ctx.performance={now:()=>time};
     ctx.devicePixelRatio=2.625;
     ctx.setTimeout=(f,delay)=>{timers.set(++sequence,{f,at:time+delay});return sequence;};
     ctx.clearTimeout=id=>timers.delete(id);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
-    for(const name of ['viewport','keys','audio','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
+    for(const name of ['viewport','keys','audio','scroll','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
     function advance(ms){time+=ms;for(const [id,t] of timers){if(t.at<=time){timers.delete(id);t.f();}}}
     function element(width=1000,height=800){const handlers={};return {get offsetWidth(){return parseFloat(this.style.width)||width;},get offsetHeight(){return parseFloat(this.style.height)||height;},offsetLeft:0,offsetTop:0,offsetParent:ctx.document.body,style:{},addEventListener(n,f,capture=false){(handlers[n]??=[]).push({f,capture});},dispatch(n,touches){const e={touches,preventDefault(){},stopPropagation(){}};(handlers[n]||[]).slice().sort((a,b)=>Number(b.capture)-Number(a.capture)).forEach(({f})=>f(e));}};}
     return {G:ctx.Guacamole,advance,element,ctx};
@@ -195,10 +195,10 @@ test('two-finger trackpad scroll stays scrolling despite span jitter; tap still 
     assert.equal(stage.style.width,width);
     const sent=presses(mouseStates.slice(start));assert.ok(sent.length>=2);assert.ok(sent.every(s=>s.down&&!s.left&&!s.right));
     const tapStart=mouseStates.length;
-    plane.dispatch('touchstart',[{clientX:350,clientY:300}]);advance(10);
-    plane.dispatch('touchstart',touchPair(400,300));advance(30);
-    plane.dispatch('touchmove',touchPair(401,301,102));
-    plane.dispatch('touchend',[{clientX:350,clientY:300}]);advance(10);plane.dispatch('touchend',[]);advance(300);
+    stage.child.dispatch('touchstart',[{clientX:350,clientY:300}]);advance(10);
+    stage.child.dispatch('touchstart',touchPair(400,300));advance(30);
+    stage.child.dispatch('touchmove',touchPair(401,301,102));
+    stage.child.dispatch('touchend',[{clientX:350,clientY:300}]);advance(10);stage.child.dispatch('touchend',[]);advance(300);
     const taps=presses(mouseStates.slice(tapStart));assert.equal(taps.length,1);assert.equal(taps[0].right,true);assert.equal(mouseStates.at(-1).right,false);
     assert.equal(stage.style.width,width);
 });
@@ -224,4 +224,15 @@ test('undecided horizontal movement is not converted into a right click and quic
     start=mouseStates.length;advance(20);plane.dispatch('touchstart',touchPair(300,300));advance(20);
     plane.dispatch('touchmove',touchPair(300,300,180));plane.dispatch('touchend',[]);advance(400);
     assert.deepEqual(presses(mouseStates.slice(start)),[]);assert.equal(mouseStates.at(-1).right,false);
+});
+
+// VNC may ask for a password before the first sync marks the protocol connected.
+test('pending VNC password survives the first protocol connected event',()=>{
+    const {ctx,client,argumentsSent,messages}=sessionFixture();
+    client.onstatechange(2);client.onrequired(['password']);
+    const start=messages.length;client.onstatechange(3);
+    assert.equal(messages.slice(start).some(m=>m.type==='requiredDone'),false);
+    ctx.command({type:'arguments',values:{password:'dummy-vnc-password'}});
+    assert.deepEqual(argumentsSent.map(a=>[a.name,a.text,a.ended]),[['password','dummy-vnc-password',true]]);
+    client.onsync();assert.equal(messages.filter(m=>m.type==='status').at(-1).state,'connected');
 });

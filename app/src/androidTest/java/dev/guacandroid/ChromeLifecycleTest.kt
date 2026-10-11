@@ -73,7 +73,7 @@ class ChromeLifecycleTest {
         scenario=ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity{activity->
-                model=AppModel(activity.application)
+                model=activity.model
                 model.select(ServerProfile("v05-fixture","Refinement fixture",TestEndpoint.base,"fixture-user"))
                 activity.setContent{GuacTheme{Surface{App(activity,model)}}}
             }
@@ -131,11 +131,11 @@ class ChromeLifecycleTest {
             assertEquals("1",state().getJSONObject("lastConnection").getString("id"))
             showMenu("Keys");tap("Ctrl");tap("Close")
             device.pressHome();SystemClock.sleep(800);foreground()
-            waitFor("Background did not close remote transport"){state().getInt("active")==0}
+            waitFor("Background lost the remote transport"){state().getInt("active")==1}
             assertTrue(modelCheck{model.session===auth[0]})
             val keys=state().getJSONArray("keys")
             assertEquals("Focus loss did not release Ctrl",0,keys.getJSONArray(keys.length()-1).getInt(1))
-            tap("Reconnect");connected()
+            connected()
             showMenu("Session");tap("Reconnect");connected()
             assertEquals("Overlapping tunnels",1,state().getInt("maxActive"))
             showMenu("Session");tap("Disconnect");tap("Disconnect")

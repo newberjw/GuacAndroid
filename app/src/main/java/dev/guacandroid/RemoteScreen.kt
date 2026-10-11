@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
     val connection=model.remote?:return
     val remoteEpoch=model.remoteEpoch
     val preferences=remember{activity.getSharedPreferences("session-controls",Context.MODE_PRIVATE)}
-    var attempt by remember{mutableIntStateOf(0)}
+    val attempt=model.live.attempt
     var status by remember(attempt){mutableStateOf("connecting")}
     var detail by remember(attempt){mutableStateOf("")}
     var controls by remember{mutableStateOf(false)}
@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
     var mode by remember(attempt){mutableStateOf("trackpad")}
     var modifiers by remember(attempt){mutableStateOf(setOf<Int>())}
     val modifierMode="sticky"
+    var scrollSpeed by remember{mutableFloatStateOf(preferences.getFloat("scroll-speed",1f).coerceIn(.25f,3f))}
     var pointerSpeed by remember{mutableFloatStateOf(preferences.getFloat("pointer-speed",1f).coerceIn(.5f,4f))}
     var drag by remember(attempt){mutableStateOf(false)}
     var geometry by remember(attempt){mutableStateOf("Waiting for desktop dimensions…")}
@@ -53,6 +54,7 @@ import kotlin.math.roundToInt
     var received by remember(attempt){mutableStateOf("")}
     var clipStatus by remember(attempt){mutableStateOf("Remote clipboard text will appear here when sent by the server.")}
     var disconnect by remember{mutableStateOf(false)}
+    var exitAfterDisconnect by remember{mutableStateOf(false)}
     var cad by remember{mutableStateOf(false)}
     val displayStore=remember{DesktopSettingsStore(activity)}
     var desktop by remember(connection){mutableStateOf(displayStore.read(auth.server.toString(),connection))}
@@ -63,9 +65,17 @@ import kotlin.math.roundToInt
     var diagnosticsCopied by remember(attempt){mutableStateOf(false)}
     var audioEnabled by remember{mutableStateOf(preferences.getBoolean("remote-audio",true))}
     var audioStatus by remember(attempt){mutableStateOf("Waiting for a remote audio stream") }
-    val callbackAttempt=attempt
-    val controller=remember(connection,attempt){RemoteController(activity,model.api,auth,connection,desktop,modifierMode){j->
-        if(ending || attempt!=callbackAttempt || model.remoteEpoch!=remoteEpoch || model.remote!==connection || model.session!==auth)return@RemoteController
+    val controller=remember(connection,attempt){model.live.acquire(auth,connection,desktop)}
+    val notificationPermission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ }
+    LaunchedEffect(controller){
+        if(android.os.Build.VERSION.SDK_INT>=33 && !preferences.getBoolean("notification-requested",false)) {
+            preferences.edit().putBoolean("notification-requested",true).apply()
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    DisposableEffect(controller,activity){
+        mode=controller.inputMode
+        controller.attach(activity){j->
         when(j.optString("type")) {
             "status"->{
                 val next=j.optString("state");val previousError=status=="error"
@@ -92,18 +102,12 @@ import kotlin.math.roundToInt
                 else->"Requesting desktop size: $size…"
             }}
         }
-    }}
+        }
+        activity.activeRemote=controller
+        onDispose{controller.detach(activity);if(activity.activeRemote===controller)activity.activeRemote=null;activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
+    }
     LaunchedEffect(showBars){activity.setSessionBars(showBars)}
     DisposableEffect(Unit){onDispose{activity.setSessionBars(null)}}
-    DisposableEffect(controller){
-        activity.activeRemote=controller
-        onDispose{
-            // Retain the controller until asynchronous closure completes so Activity destruction
-            // can wait for teardown even when Compose has already removed this screen.
-            controller.dispose{if(activity.activeRemote===controller)activity.activeRemote=null}
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
     SideEffect{if(status in setOf("connecting","waiting","credentials","connected","unstable"))activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
     SideEffect{controller.chromeState(controls,showBars)}
     LaunchedEffect(debugViewport,controller){while(debugViewport){controller.command("inspectDisplay");debugGeometry=controller.geometryDiagnostics();kotlinx.coroutines.delay(500)}}
@@ -113,19 +117,19 @@ import kotlin.math.roundToInt
     fun reconnect(){
         if(ending)return
         ending=true;controls=false;status="connecting"
-        controller.dispose {if(model.remote===connection&&model.session===auth){attempt++;ending=false}}
+        model.live.reconnect {ending=false}
     }
     fun endSession(){
         if(ending)return
         ending=true;disconnect=false;controls=false;status="disconnecting"
-        controller.dispose{model.closeRemote(remoteEpoch)}
+        model.live.close{model.closeRemote(remoteEpoch);if(exitAfterDisconnect)activity.finishAndRemoveTask()}
     }
     fun configure(value:DesktopSettings){desktop=value;displayStore.write(auth.server.toString(),connection,value);controller.configure(value)}
     fun copyDiagnostics(){(activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid diagnostics",controller.diagnostics()+"\n"+model.navigationDiagnostics()));diagnosticsCopied=true}
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(
         if(showBars)WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.captionBar
     ).imePadding()) {
-        key(attempt){AndroidView(factory={controller.view},modifier=Modifier.fillMaxSize())}
+        key(attempt){AndroidView(factory={controller.takeView()},modifier=Modifier.fillMaxSize())}
         if(BuildConfig.DEBUG&&debugViewport) {
             Box(Modifier.matchParentSize().border(2.dp,MaterialTheme.colorScheme.primary))
             Surface(modifier=Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing)
@@ -175,6 +179,9 @@ import kotlin.math.roundToInt
                                         onValueChangeFinished={preferences.edit().putFloat("pointer-speed",pointerSpeed).apply()},
                                         modifier=Modifier.fillMaxWidth().semantics{contentDescription="Pointer speed"})
                                 }
+                                Text("Scroll speed · ${"%.2f".format(java.util.Locale.ROOT,scrollSpeed)}×",style=MaterialTheme.typography.titleSmall)
+                                Slider(scrollSpeed,{scrollSpeed=it;cmd("scrollSpeed","value",it);preferences.edit().putFloat("scroll-speed",it).apply()},valueRange=.25f..3f,steps=10,
+                                    modifier=Modifier.fillMaxWidth().semantics{contentDescription="Scroll speed"})
                                 Controls {
                                     Action("Left Click",enabled){cmd("click","right",false)};Action("Right Click",enabled){cmd("click","right",true)}
                                     Action(if(drag)"End Drag" else "Drag Lock",enabled,drag){drag=!drag;controller.command("drag")}
@@ -226,9 +233,11 @@ import kotlin.math.roundToInt
                                 if(resolutionStatus.isNotEmpty())Text(resolutionStatus,style=MaterialTheme.typography.bodySmall)
                                 if(detail.isNotEmpty())Text(detail,style=MaterialTheme.typography.bodySmall)
                                 if(scriptWarning)Text("A script warning was recorded. Copy diagnostics if display or input is affected.",style=MaterialTheme.typography.bodySmall)
-                                Controls {Action("Reconnect",!ending){reconnect()};Action("Disconnect",!ending){disconnect=true};Action(if(diagnosticsCopied)"Diagnostics Copied" else "Copy Diagnostics"){copyDiagnostics()}}
+                                Controls {Action("Reconnect",!ending){reconnect()};Action("Disconnect",!ending){exitAfterDisconnect=false;disconnect=true};Action("Disconnect and exit",!ending){exitAfterDisconnect=true;disconnect=true};Action(if(diagnosticsCopied)"Diagnostics Copied" else "Copy Diagnostics"){copyDiagnostics()}}
                                 if(BuildConfig.DEBUG)Action(if(debugViewport)"Hide Viewport Diagnostics" else "Show Viewport Diagnostics"){debugViewport=!debugViewport;controls=false}
                                 Text("Reconnect opens a new tunnel and may open a new remote session.",style=MaterialTheme.typography.bodySmall)
+                                Text("Home keeps this session active. Use Disconnect when finished. Android or loss of network can still end it.",style=MaterialTheme.typography.bodySmall)
+                                if(!androidx.core.app.NotificationManagerCompat.from(activity).areNotificationsEnabled())Text("Session notifications are disabled in Android settings. You can still return through the app icon or disconnect here.",style=MaterialTheme.typography.bodySmall)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     Switch(audioEnabled,{audioEnabled=it;preferences.edit().putBoolean("remote-audio",it).apply();cmd("audio","enabled",it)},modifier=Modifier.semantics{contentDescription="Remote audio"})
                                     Text("Remote Audio",Modifier.padding(start=10.dp))
@@ -245,7 +254,7 @@ import kotlin.math.roundToInt
         }
         } else FloatingControl(preferences){controller.command("pointerRelease");controls=true}
     }
-    if(disconnect)SessionConfirmation("Disconnect from this desktop?","Your Guacamole login stays active. You will return to Connections.","Disconnect",{disconnect=false}){endSession()}
+    if(disconnect)SessionConfirmation("Disconnect from this desktop?",if(exitAfterDisconnect)"This closes the tunnel and exits GuacAndroid." else "Your Guacamole login stays active. You will return to Connections.","Disconnect",{disconnect=false;exitAfterDisconnect=false}){endSession()}
     if(cad)SessionConfirmation("Send Ctrl+Alt+Delete?","This goes to ${connection.name}.","Send",{cad=false}){controller.command("cad");cad=false}
     if(resolutionPanel)DesktopSizePanel(desktop,{resolutionPanel=false}){configure(it);resolutionPanel=false}
     if(requiredFields.isNotEmpty())RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}

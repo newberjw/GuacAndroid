@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Maintenance status:** 1.0.1 updates the existing 1.0.0 application. The patch is pending owner phone acceptance and publication approval. See [maintenance validation](docs/MAINTENANCE-1.0.1.md).
+**Maintenance status:** 1.0.2 updates the existing 1.0.1 application. This patch is pending owner phone acceptance and publication approval. See [patch validation](docs/MAINTENANCE-1.0.2.md).
 
 ## Install
 
@@ -28,7 +28,7 @@ Disconnect closes the remote tunnel and returns to authenticated Connections. Lo
 
 ## Controls
 
-- **Trackpad:** one finger moves the pointer; tap/double-tap click. Move two fingers together to scroll, tap with two fingers to right-click, or pinch/spread to zoom. Lift both fingers before changing a gesture's action. Pointer speed is adjustable.
+- **Trackpad:** one finger moves the pointer; tap/double-tap click. Move two fingers together to scroll, tap with two fingers to right-click, or pinch/spread to zoom. Lift both fingers before changing a gesture's action. Pointer speed is adjustable. Scroll speed sits immediately below it (0.25–3×, default 1×), and controls two-finger scrolling independently. Wheel output is accumulated and paced, with a brief bounded coast after a fast swipe; remote scrolling still uses discrete wheel events.
 - **Direct Touch:** point at the visible desktop; long-press for right-click. **Pan:** move the view without remote clicks; pinch to zoom.
 - **Keys:** show Android's keyboard, toggle Ctrl/Alt/Shift/Super, send special keys or release all held keys. The current UI uses sticky modifiers. Safety transitions release input.
 - **Display:** Fit Screen shows the whole desktop; Fill Height permits horizontal pan; Actual Size maps one remote pixel to one physical phone pixel. Local zoom does not change remote resolution. Manual sizes and optional auto-resize require remote/server resize support.
@@ -41,7 +41,7 @@ The official Apache Guacamole 1.6.0 JavaScript renderer is bundled locally. APIs
 
 Only WebSocket tunneling is implemented; there is no HTTP tunnel fallback. Public builds require HTTPS/WSS with normal certificate validation. HTTP is limited to the emulator host in debug builds. Guacamole's own SAML/OIDC/MFA challenge submission, arbitrary identity gateways, custom/FedRAMP Cloudflare domains, file transfer, microphone, drive/printer redirection and administration are not implemented. Cloudflare policies can reject the provider-specific browser transfer.
 
-Remote audio uses Apache's PCM player when a server supplies it. A synthetic stream was verified; live RDP audio was not established and remains a limitation. Automatic desktop resize depends on server connection settings. Backgrounding interrupts the remote tunnel; reconnect is explicit and may open a new remote session. Physical-phone rendering/insets and touch feel require final owner verification; emulator success does not prove every GPU/device combination works.
+Remote audio uses Apache's PCM player when a server supplies it. A synthetic stream was verified; live RDP audio was not established and remains a limitation. Automatic desktop resize depends on server connection settings. Home, app switching and Activity replacement retain the same in-memory renderer and tunnel with a user-visible foreground session service. Allow notifications to expose Return and Disconnect. Disconnect, Disconnect and exit, or notification Disconnect stops it. No connection restarts automatically after process death. Android/OEM termination, force-stop, deep sleep/Doze, network changes or server timeout can still end a session; explicit reconnect may open a new remote session. Physical-phone rendering/insets and touch feel require final owner verification; emulator success does not prove every GPU/device combination works.
 
 ## Build and contribute
 

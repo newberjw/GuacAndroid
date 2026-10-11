@@ -16,16 +16,46 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 @SuppressLint("SetJavaScriptEnabled")
-class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSession, connection: RemoteConnection,
+class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, connection: RemoteConnection,
                        private var desktop: DesktopSettings = DesktopSettings(),
                        private val modifierPolicy: String = "sticky",
-                       val event: (JSONObject) -> Unit) {
+                       private val lifecycle: (JSONObject) -> Unit) {
+    val context=android.content.MutableContextWrapper(context.applicationContext)
+    private val appContext=context.applicationContext
+    private var uiOwner:Any?=null
+    private var listener:((JSONObject)->Unit)?=null
+    private val latest=linkedMapOf<String,JSONObject>()
+    val sessionState get()=latest["status"]?.optString("state").orEmpty()
+    var inputMode="trackpad";private set
+    private var visible=true
+    private val localId=java.util.UUID.randomUUID().toString().take(8)
+    private fun event(j:JSONObject) {
+        val type=j.optString("type")
+        if(type=="requiredDone" || (type=="status" && j.optString("state") in setOf("error","disconnected")))latest.remove("required")
+        if(type=="status" && latest["status"]?.optString("state")=="error")return
+        if(type!="authCheck")latest[type]=j
+        lifecycle(j);listener?.invoke(j)
+    }
+    fun attach(activity:MainActivity,callback:(JSONObject)->Unit){
+        context.baseContext=activity;uiOwner=activity;listener=callback
+        latest.values.toList().forEach(callback)
+    }
+    fun detach(activity:MainActivity){if(uiOwner===activity){release();listener=null;uiOwner=null;context.baseContext=appContext}}
+    fun takeView():android.view.View{(view.parent as? android.view.ViewGroup)?.removeView(view);return view}
+    fun foreground(value:Boolean){
+        visible=value;record("Attempt=$localId visible=$value")
+        if(!value){release();hideKeyboard()}
+        command(JSONObject().put("type","foreground").put("visible",value))
+    }
+    fun stopTransport(){main.removeCallbacks(startupTimeout);release();transport.close();ended=true}
+    fun halt(message:String){stopTransport();event(JSONObject().put("type","status").put("state","error").put("message",message))}
     companion object { const val ORIGIN = "https://appassets.androidplatform.net"; const val PAGE = "$ORIGIN/session/index.html" }
     private val main = Handler(Looper.getMainLooper())
     private var disposed = false
     private var disposing = false
     private val disposedCallbacks=mutableListOf<()->Unit>()
     private var ended = false
+    val running get()=!ended && !disposing && !disposed
     private var ready = false
     private val diagnosticEvents=ArrayDeque<String>()
     private var displayDiagnostic="Desktop dimensions pending"
@@ -41,9 +71,9 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
     }
     fun geometryDiagnostics():String = "$chromeDiagnostic\n${viewportInfo()}\n$displayDiagnostic\n$boundsDiagnostic\n$paintDiagnostic"
     fun diagnostics():String = "GuacAndroid ${BuildConfig.VERSION_NAME}; Android ${android.os.Build.VERSION.SDK_INT}; WebView ${WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: "unknown"}\nTransport: WebSocket\n${geometryDiagnostics()}\n"+diagnosticEvents.joinToString("\n")
-    val web = WebView(context)
-    val ime = RemoteImeView(context, ::command)
-    val view = FrameLayout(context)
+    val web = WebView(this.context)
+    val ime = RemoteImeView(this.context, ::command)
+    val view = FrameLayout(this.context)
     private fun viewportInfo():String {
         val xy=IntArray(2);web.getLocationInWindow(xy)
         val insets=androidx.core.view.ViewCompat.getRootWindowInsets(web)
@@ -84,6 +114,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web.setBackgroundColor(Color.rgb(16, 22, 25))
         web.isSaveEnabled = false
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false)
         // Reconcile after the native layout, not from stale dimensions during an inset animation.
         fun updateViewport(){web.post{publishSafeArea();command("viewportChanged")}}
         web.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->updateViewport()}
@@ -108,7 +139,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
                 val path = request.url.path
                 if (request.method == "GET" && request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net"
                     && request.url.port in setOf(-1,443) && request.url.userInfo == null && request.url.query == null
-                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/audio.js", "/session/progress.js", "/session/guacamole-1.6.0.js")) {
+                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/audio.js", "/session/progress.js", "/session/scroll.js", "/session/guacamole-1.6.0.js")) {
                     // Use only a fixed allowlist of bundled assets. Never fall back to the network.
                     val name = path!!.removePrefix("/session/")
                     val mime = if(name.endsWith(".js")) "application/javascript" else if(name.endsWith(".css")) "text/css" else "text/html"
@@ -155,7 +186,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
             try {
                 val j = JSONObject(data)
                 when (j.optString("type")) {
-                    "ready" -> { ready = true; publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true))) }
+                    "ready" -> { ready = true;command(JSONObject().put("type","foreground").put("visible",visible)); publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","scrollSpeed").put("value",prefs.getFloat("scroll-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true))) }
                     "open" -> if (ready && !ended) transport.open(j.optDouble("width", 1280.0).toInt(), j.optDouble("height", 720.0).toInt(), j.optDouble("dpi", 96.0).toInt(),(j.optJSONArray("audio")?:org.json.JSONArray()).let{a->(0 until minOf(a.length(),2)).map{a.optString(it)}.filter{it in setOf("audio/L8","audio/L16")}.distinct()})
                     "send" -> if (ready && !ended) transport.send(j.getString("data"))
                     "close" -> { transport.close(); ended = true }
@@ -201,6 +232,7 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
         }
     }
     fun command(value: JSONObject) {
+        if(value.optString("type")=="mode")inputMode=value.optString("mode","trackpad")
         if (!BuildConfig.DEBUG && value.optString("type")=="inspectDisplay") return
         if (!disposed && ready) web.evaluateJavascript("window.command($value);", null)
     }
@@ -209,18 +241,11 @@ class RemoteController(val context: Context, api: GuacamoleApi, auth: LoginSessi
     fun keyboard() { ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
     fun hideKeyboard() { ime.flushComposition(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(ime.windowToken, 0) }
     fun release() { ime.clearComposition(); command("release") }
-    fun interrupt() {
-        if (disposed || ended) return
-        if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid", "Session interrupted: Activity stopped")
-        main.removeCallbacks(startupTimeout);hideKeyboard(); command("disconnect")
-        main.postDelayed({ transport.close(); ended = true }, 150)
-        event(JSONObject().put("type", "status").put("state", "disconnected").put("message", "Session interrupted while the app was in the background. Reconnect explicitly; a new tunnel may open a new remote session."))
-    }
     fun dispose(done:()->Unit={}) {
         if(disposed){done();return}
         disposedCallbacks+=done
         if(disposing)return
-        disposing=true;main.removeCallbacks(startupTimeout)
+        disposing=true;listener=null;uiOwner=null;context.baseContext=appContext;main.removeCallbacks(startupTimeout)
         release();hideKeyboard();command("disconnect")
         main.postDelayed({transport.close {
             disposed=true

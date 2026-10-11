@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2 — prepared, unpublished
+
+- Keep a user-started remote desktop alive through temporary backgrounding and Activity replacement, with an ongoing Return/Disconnect notification. Explicit disconnect/exit ends the service.
+- Pace two-finger scrolling with fractional accumulation and bounded momentum; add independent persistent Scroll speed below Pointer speed.
+- Preserve pending remote VNC/password challenges across the first protocol connection event.
+- Retain 1.0.1 readiness and encrypted-account-password fixes, package/signing identity, profiles and preferences.
+
+
 ## 1.0.1 — maintenance patch (pending publication approval)
 
 - Fixed connection progress remaining after a rendered session, including remote credential requests received after the protocol was already connected. Stale callbacks cannot revive old progress; unready sessions fail explicitly instead of showing timed false success.

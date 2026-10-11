@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
-    [string[]]$Classes=@('PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
+    [ValidateSet('BackgroundSessionTest','VncChallengeTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [string[]]$Classes=@('BackgroundSessionTest','VncChallengeTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )
 $ErrorActionPreference='Stop'
@@ -32,6 +32,7 @@ try {
         Device @('install','-r',$file) | Out-Null
     }}
     if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 37){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.ACCESS_LOCAL_NETWORK') | Out-Null}
+    if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 33){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.POST_NOTIFICATIONS') | Out-Null}
     # Separate instrumentation processes isolate the application-owned account model and UI caches.
     foreach($class in $Classes){
         $text=Device @('shell','am','instrument','-w','-r','-e','fixtureBase','https://10.0.2.2:8786/','-e','class',"dev.guacandroid.$class",'dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner') 240

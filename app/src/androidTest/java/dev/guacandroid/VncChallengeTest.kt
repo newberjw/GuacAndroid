@@ -1,0 +1,56 @@
+package dev.guacandroid
+
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.net.URL
+import java.io.File
+
+class VncChallengeTest {
+    private val instrument=InstrumentationRegistry.getInstrumentation()
+    private val device=UiDevice.getInstance(instrument)
+    private fun await(message:String,predicate:()->Boolean){val end=SystemClock.elapsedRealtime()+18000;while(SystemClock.elapsedRealtime()<end){if(predicate())return;SystemClock.sleep(100)};fail(message)}
+    private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
+    @Test fun passwordOnlyChallengeBeforeFirstSyncAndSavedVncRender(){
+        val context=instrument.targetContext;check(context.packageName.endsWith(".releasecheck"))
+        val scenario=ActivityScenario.launch(MainActivity::class.java);lateinit var model:AppModel
+        val before=context.getSharedPreferences("guacamole-passwords-v1",0).all.toMap()
+        fun ui(block:()->Unit)=instrument.runOnMainSync(block)
+        fun ready(){await("VNC image did not become ready"){var ready=false;ui{ready=model.live.controller?.sessionState=="connected"&&model.live.controller?.running==true};ready&&!device.hasObject(By.text("Remote sign-in"))}}
+        fun close(){ui{model.live.disconnect()};await("Connections not restored"){model.remote==null&&state().getInt("active")==0}}
+        try {
+            scenario.onActivity{model=it.model;model.logout();model.select(ServerProfile("vnc-fixture","VNC fixture",TestEndpoint.base,"fixture-user"))}
+            await("Gateway"){model.gateState=="none"};ui{model.login("fixture-user","fixture-password")};await("Login"){model.session!=null&&!model.busy}
+            val account=model.session
+            repeat(2){
+                val argc=state().getInt("argumentsReceived")
+                ui{model.open(RemoteConnection("fixture","vnc-interactive","Interactive VNC fixture","vnc"))}
+                await("Password prompt vanished on first sync"){device.hasObject(By.text("Remote sign-in"))};SystemClock.sleep(1300)
+                assertTrue("First CONNECTED cleared challenge",device.hasObject(By.text("Remote sign-in")))
+                assertEquals(1,device.findObjects(By.clazz("android.widget.EditText")).size)
+                device.findObject(By.clazz("android.widget.EditText")).text="dummy-vnc-password"
+                device.findObject(By.text("Continue")).click();ready()
+                assertEquals(argc+1,state().getInt("argumentsReceived"));assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
+                assertFalse(device.hasObject(By.text("Waiting for the remote display…")))
+                val folder=File(context.getExternalFilesDir(null),"background-patch").apply{mkdirs()}
+                device.takeScreenshot(File(folder,"vnc-synthetic-connected.png"));ui{File(folder,"vnc-diagnostics.txt").writeText(model.live.controller!!.diagnostics())}
+                close();assertSame(account,model.session)
+            }
+            ui{model.open(RemoteConnection("fixture","vnc-interactive","Wrong password VNC fixture","vnc"))}
+            await("Wrong-password prompt"){device.hasObject(By.text("Remote sign-in"))}
+            device.findObject(By.clazz("android.widget.EditText")).text="wrong-dummy-password";device.findObject(By.text("Continue")).click()
+            await("Wrong VNC password should fail visibly"){device.hasObject(By.text("Connection failed"))};assertSame(account,model.session);close()
+            ui{model.open(RemoteConnection("fixture","vnc-saved","Configured VNC fixture","vnc"))};ready();assertFalse(device.hasObject(By.text("Remote sign-in")));close()
+            assertEquals("Remote password entered account password storage",before,context.getSharedPreferences("guacamole-passwords-v1",0).all)
+        }catch(e:Throwable){
+            val folder=File(context.getExternalFilesDir(null),"background-patch").apply{mkdirs()}
+            ui{File(folder,"vnc-failure.txt").writeText(model.live.controller?.diagnostics()?:"No controller")}
+            throw e
+        }finally{ui{model.logout()};SystemClock.sleep(300);scenario.close()}
+    }
+}

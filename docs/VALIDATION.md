@@ -1,4 +1,4 @@
-Current patch results: [1.0.1 maintenance validation](MAINTENANCE-1.0.1.md). The initial-release results below remain historical.
+Current patch results: [1.0.2 maintenance validation](MAINTENANCE-1.0.2.md). Earlier maintenance results remain in [1.0.1 validation](MAINTENANCE-1.0.1.md). The initial-release results below remain historical.
 
 # Local release validation — 2026-10-10
 

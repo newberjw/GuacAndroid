@@ -172,6 +172,7 @@ import androidx.compose.ui.unit.dp
             TextButton(onClick={model.logout()}){Text("Log out")}
         }
         Text(model.selected?.name.orEmpty(),color=MaterialTheme.colorScheme.primary)
+        if(model.live.previousProcessEnded)Text("The previous remote connection ended with the app process. Select a computer to reconnect.",style=MaterialTheme.typography.bodySmall)
         Row(verticalAlignment=Alignment.CenterVertically) {
             if(path.isNotEmpty())TextButton(onClick={path=path.dropLast(1)}){Text("‹ Back")}
             Text(path.lastOrNull()?.name?:"Your computers",Modifier.weight(1f))

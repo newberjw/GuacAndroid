@@ -110,6 +110,31 @@ class TrackpadGestureTest {
                 assertTrue("Trackpad pointer did not resume",state().getJSONArray("mouse").length()>count)
                 results+="PASS $label: pinch in/out, trailing finger suppressed, vertical pinch releases drag, two-finger scroll up/down, two-finger tap/toolbar right-click, pointer resumes, inverse coordinates after zoom."
             }
+            // Sensitivity uses the same native command path as the slider; direct touch shares the wheel accumulator.
+            device.setOrientationNatural();SystemClock.sleep(800);cmd("mode","mode","trackpad")
+            val wheelCounts=mutableListOf<Int>()
+            for(speed in listOf(.25,1.0,3.0)){
+                cmd("scrollSpeed","value",speed)
+                val count=state().getJSONArray("mouse").length()
+                gesture(points(.3f,.32f),points(.3f,.70f),50)
+                val events=masks(count);wheelCounts+=events.count{it==16}
+                assertTrue("Scroll generated a click",events.all{it==0||it==16})
+            }
+            assertTrue("Minimum/default/maximum sensitivity did not change actual wheel output: $wheelCounts",wheelCounts[0]<wheelCounts[1]&&wheelCounts[1]<wheelCounts[2])
+            cmd("mode","mode","direct");cmd("scrollSpeed","value",1.0)
+            val directStart=state().getJSONArray("mouse").length()
+            gesture(points(.3f,.3f),points(.3f,.7f),40)
+            assertTrue(masks(directStart).contains(16));assertTrue("Direct scroll leaked a click",masks(directStart).all{it==0||it==16})
+            cmd("mode","mode","trackpad")
+            device.findObject(By.desc("Session controls")).click();SystemClock.sleep(300)
+            val pointerSlider=device.findObject(By.desc("Pointer speed"));val scrollSlider=device.findObject(By.desc("Scroll speed"))
+            assertNotNull(scrollSlider);assertTrue(scrollSlider.visibleBounds.top>=pointerSlider.visibleBounds.bottom)
+            val box=scrollSlider.visibleBounds;device.click(box.right-12,box.centerY());SystemClock.sleep(500)
+            assertTrue("Slider not persisted",prefs.getFloat("scroll-speed",0f)>2.5f)
+            assertEquals("Scroll setting altered cursor speed",1f,prefs.getFloat("pointer-speed",0f))
+            device.takeScreenshot(File(output,"scroll-speed-controls.png"))
+            results+="PASS wheel sensitivity min/default/max=$wheelCounts; direct scrolling has no clicks; independent persistent slider directly below Pointer speed."
+            device.findObject(By.text("Close")).click()
             assertEquals("Local gestures resized remote desktop",resizes,state().getJSONArray("resizes").length())
             assertEquals("Local gestures opened another tunnel",opens,state().getInt("opens"));assertEquals(1,state().getInt("active"))
             results+="PASS: one tunnel stayed active; no remote resolution requests from local gestures. Synthetic protocol fixture; physical-touch feel and a real Guacamole session not asserted."

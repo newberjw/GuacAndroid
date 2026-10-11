@@ -36,18 +36,23 @@
     const audio=new GuacAudio(Guacamole,state=>post('audio',{state}));
     client.onaudio=(stream,mime)=>audio.player(stream,mime);
     document.getElementById('screen').appendChild(display.getElement());
-    let pointerSpeed=1;
+    let pointerSpeed=1, foreground=true, audioEnabled=true;
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
     const keys=new GuacKeys((down,key)=>client.sendKeyEvent(down,key), held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
+    const scrolling=new GuacScroll(direction=>{
+        if(!connected||!foreground)return;
+        const state=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,direction<0,direction>0);
+        client.sendMouseState(state);state.up=state.down=false;client.sendMouseState(state);
+    });
     function publish(state, message = '', code = 0) { post('status', {state, message, code}); }
     const progress=new GuacProgress(publish,()=>{release();client.disconnect();});
     client.onsync=()=>{const ticket=progress.epoch;display.flush(()=>progress.frame(ticket,display.getWidth(),display.getHeight()));};
     client.onstatechange = state => {
         connected = state === 3;
         progress.state(state);
-        if(connected) { audio.start();required=[]; post('requiredDone'); queueSize(); }
+        if(connected) { audio.start(); queueSize(); } // CONNECTED does not answer a pending required/argv challenge.
         if(state >= 4) { audio.close();release(); required=[]; clearTimeout(resizeTimer); clearTimeout(resizeCheck); post('requiredDone'); }
     };
     function statusMessage(code) {
@@ -94,9 +99,10 @@
     function sizeMatches() { return requested && Math.abs(display.getWidth()-requested.width)<=4 && Math.abs(display.getHeight()-requested.height)<=4; }
     function resolution(state) { if(requested) post('resolution', {...requested,automatic:configuration.automatic,state}); }
     function queueSize() {
+        if(!foreground)return;
         clearTimeout(resizeTimer);
         resizeTimer=setTimeout(() => {
-            if(!configuration || !viewport.clientWidth || !viewport.clientHeight) return;
+            if(!foreground || !configuration || !viewport.clientWidth || !viewport.clientHeight) return;
             if(!started) { started=true; client.connect(''); return; }
             if(!connected) return;
             const next=desiredSize();
@@ -108,7 +114,8 @@
             resizeCheck=setTimeout(() => resolution(sizeMatches() ? 'applied' : 'unsupported'),5000);
         },350);
     }
-    function release(releaseKeys = true) {
+    function release(releaseKeys = true, cancelScroll = true) {
+        if(cancelScroll)scrolling.cancel();
         if (releaseKeys) keys.release();
         dragging = false;
         if (helper) ['left','middle','right','up','down'].forEach(b => helper.currentState[b] = false);
@@ -168,8 +175,8 @@
         } catch(_) { /* Numeric unavailable status only. */ }
         post('paintCoverage',{height,coverage,clips,scaling:'layout-zoom'});
     }
-    function setupInput(releaseKeys = true) {
-        release(releaseKeys);
+    function setupInput(releaseKeys = true, continueScroll = false) {
+        release(releaseKeys,!continueScroll);
         const epoch=++activeInput;
         plane?.remove(); helper=mouse=null;
         plane=document.createElement('div');plane.className='input-plane';viewport.appendChild(plane);planeLayout();
@@ -194,8 +201,8 @@
             plane.addEventListener('touchcancel',e=>{e.preventDefault();gesture=null;});
             return; // Pan/pinch cannot overlap the official helpers' remote scrolling/clicking.
         }
-        // Apache retains ownership of tap/drag/scroll. Classify two-finger intent before
-        // its listeners run, then suppress only the remote output of a local pinch.
+        // Apache retains tap/drag/right-click. Classify intent before its listeners,
+        // suppress helper wheels, and use one paced accumulator for touch scrolling.
         // Thresholds are CSS pixels (Android dp), independent of remote zoom/density.
         let touchIntent=null, pinchStart=null, pinchLast=null, suppressTouchMouse=false;
         const touchPoint=e=>{
@@ -204,8 +211,9 @@
             return {x:(a.clientX+b.clientX)/2-r.left,y:(a.clientY+b.clientY)/2-r.top,
                 distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
         };
-        if(mode==='trackpad') {
+        if(mode==='trackpad'||mode==='direct') {
             plane.addEventListener('touchstart',e=>{
+                scrolling.cancel();
                 if(e.touches.length===2 && !touchIntent) {
                     touchIntent='pending';pinchStart=pinchLast=touchPoint(e);
                 }
@@ -218,13 +226,15 @@
                 if(touchIntent==='pending') {
                     const span=Math.abs(next.distance-pinchStart.distance);
                     const travel=Math.hypot(next.x-pinchStart.x,next.y-pinchStart.y);
-                    if(pinchStart.distance>0 && span>=Math.max(12,pinchStart.distance*.08) && span>travel*1.25) {
+                    if(mode==='trackpad' && pinchStart.distance>0 && span>=Math.max(12,pinchStart.distance*.08) && span>travel*1.25) {
                         touchIntent='pinch';release(false); // Includes tap-drag and explicit drag lock.
                     }
-                    else if(Math.abs(next.y-pinchStart.y)>=10 && Math.abs(next.y-pinchStart.y)>span*.75)
-                        touchIntent='scroll'; // Latch until all fingers lift; jitter cannot turn scrolling into zoom.
+                    else if(Math.abs(next.y-pinchStart.y)>=8 && (mode==='direct'||Math.abs(next.y-pinchStart.y)>span*.75)) {
+                        touchIntent='scroll';release(false);scrolling.begin();
+                    } // Latch until all fingers lift; jitter cannot turn scrolling into zoom.
                 }
-                suppressTouchMouse=touchIntent==='pending'||touchIntent==='pinch';
+                suppressTouchMouse=touchIntent==='pending'||touchIntent==='pinch'||touchIntent==='scroll';
+                if(touchIntent==='scroll'){scrolling.move(next.y-pinchLast.y);pinchLast=next;}
                 if(touchIntent==='pinch') {
                     if(pinchLast.distance>0 && next.distance>0) {
                         geometry.zoom(next.distance/pinchLast.distance,pinchLast.x,pinchLast.y);
@@ -235,14 +245,14 @@
             },true);
             plane.addEventListener('touchend',()=>{
                 // An undecided short gesture is still Apache's two-finger right-click.
-                suppressTouchMouse=touchIntent==='pinch';
+                suppressTouchMouse=touchIntent==='pinch'||touchIntent==='scroll';
             },true);
         }
         helper=mode==='direct'?new Guacamole.Mouse.Touchscreen(plane):new Guacamole.Mouse.Touchpad(plane);
         helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;
         mouse=new Guacamole.Mouse(plane);
         function forward(event,relative) {
-            if(epoch!==activeInput||!connected||suppressTouchMouse||touchIntent==='pinch')return;
+            if(epoch!==activeInput||!connected||!foreground||suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll')return;
             const state=event.state;
             const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
             const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);
@@ -253,17 +263,19 @@
             display.showCursor(true);
             if(relative){geometry.follow(pointer.x,pointer.y);paint();}
         }
-        helper.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,mode==='trackpad'));
+        helper.onEach(['mousedown','mousemove','mouseup'],e=>{if(!e.state.up&&!e.state.down)forward(e,mode==='trackpad');});
         mouse.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,false));
         plane.addEventListener('touchend',e=>{
             if(e.touches.length)return; // Swallow the trailing finger after a pinch, too.
-            if(touchIntent==='pinch')setupInput(false); // Retire Apache's old gesture/tap timer safely.
+            if(touchIntent==='scroll'){scrolling.end();setupInput(false,true);}
+            else if(touchIntent==='pinch')setupInput(false); // Retire Apache's old gesture/tap timer safely.
             touchIntent=null;pinchStart=pinchLast=null;suppressTouchMouse=false;
         });
         plane.addEventListener('touchcancel',()=>{if(epoch===activeInput)setupInput();});
         plane.addEventListener('contextmenu',e=>e.preventDefault());
     }
     function layout() {
+        if(!foreground)return;
         if(!display.getWidth()||!display.getHeight())return;
         const first=!geometry.w;
         const bounds=viewportSize();
@@ -277,6 +289,7 @@
     display.onresize=layout;
     let layoutFrame=null;
     function requestLayout() {
+        if(!foreground)return;
         if(layoutFrame!==null)return;
         const apply=()=>{layoutFrame=null;layout();queueSize();};
         if(window.requestAnimationFrame)layoutFrame=window.requestAnimationFrame(apply);else apply();
@@ -316,7 +329,10 @@
         clipboardTimer=setTimeout(() => { if(!sent) post('clipboardStatus',{message:'No clipboard acknowledgement. This direction may be restricted or unavailable.'}); },5000);
     }
     window.command = command => {
+        if(!foreground && ['key','modifier','keyDown','keyUp','text','cad','click','drag','scroll','pan','zoom'].includes(command.type))return;
         switch(command.type) {
+            case 'foreground': foreground=command.visible===true; if(!foreground){release();clearTimeout(resizeTimer);} else requestLayout(); audio.mute(audioEnabled&&foreground);break;
+            case 'scrollSpeed': scrolling.sensitivity(Number(command.value));break;
             case 'viewportChanged': requestLayout();break;
             case 'configure':
                 configuration={automatic:command.automatic!==false,width:Number(command.width)||1280,height:Number(command.height)||720};
@@ -338,7 +354,7 @@
             case 'key': tap(command.key); break;
             case 'modifier': keys.toggle(command.key); break;
             case 'modifierMode': keys.policy(command.mode); break;
-            case 'audio': audio.mute(command.enabled!==false);break;
+            case 'audio': audioEnabled=command.enabled!==false;audio.mute(audioEnabled&&foreground);break;
             case 'pointerSpeed': pointerSpeed=Number.isFinite(command.value)?Math.max(.5,Math.min(4,command.value)):1;break;
             case 'inspectDisplay': inspectDisplay();break;
             case 'pointerRelease': setupInput(false); break;
@@ -348,11 +364,13 @@
                 for(const char of command.text) { const cp=char.codePointAt(0); tap(cp===10 ? 0xFF0D : cp===9 ? 0xFF09 : cp<=255 ? cp : 0x01000000|cp); } break;
             case 'cad': release(); [0xFFE3,0xFFE9,0xFFFF].forEach(k=>client.sendKeyEvent(1,k)); [0xFFFF,0xFFE9,0xFFE3].forEach(k=>client.sendKeyEvent(0,k)); break;
             case 'click': {
+                scrolling.cancel();
                 const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,command.right===true,false,false);
                 s.left=!command.right; client.sendMouseState(s); s.left=s.right=false; client.sendMouseState(s); break;
             }
             case 'drag': dragging=!dragging; client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,dragging,false,false,false,false)); break;
             case 'scroll': {
+                scrolling.cancel();
                 const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,command.up,!command.up);
                 client.sendMouseState(s); s.up=s.down=false; client.sendMouseState(s); break;
             }

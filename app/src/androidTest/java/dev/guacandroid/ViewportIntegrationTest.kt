@@ -80,7 +80,7 @@ class ViewportIntegrationTest {
         scenario=ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity {activity->
-                model=AppModel(activity.application)
+                model=activity.model
                 model.select(ServerProfile("v04-fixture","Geometry test fixture",TestEndpoint.base,"fixture-user"))
                 activity.setContent {GuacTheme{Surface{App(activity,model)}}}
             }

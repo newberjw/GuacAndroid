@@ -40,6 +40,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf("")
     var challenge by mutableStateOf<List<CredentialField>>(emptyList()); private set
     var remote by mutableStateOf<RemoteConnection?>(null); private set
+    val live = LiveSession(app, this)
     var remoteEpoch by mutableLongStateOf(0); private set
     var remoteClosing by mutableStateOf(false); private set
     private val navigationEvents=ArrayDeque<String>()
@@ -265,7 +266,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun invalidate(auth:LoginSession,error:Throwable) {
         if(session !== auth || !SessionFailure.invalidates(error))return
         ++generation;autoAttempted=true;automaticLogin=false
-        remote=null;session=null;folders=emptyList();challenge=emptyList();busy=false
+        live.close();remote=null;session=null;folders=emptyList();challenge=emptyList();busy=false
         recordNavigation("Authentication invalidated")
         if((error is ApiFailure && error.kind=="ACCESS_GATEWAY") || (error is AccessFailure && error.reauthenticate)) {
             accessStore.remove(auth.server);clearGateway();gateState="required"
@@ -310,18 +311,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch { try { loadFolders(auth) } finally { if(session===auth)busy = false } }
     }
     fun open(connection: RemoteConnection) {
-        if (session != null && remote == null && !busy && !remoteClosing) {
+        if (session != null && remote == null && !busy && !remoteClosing && !live.closing && live.controller?.running!=true) {
             remoteEpoch++;remote = connection;recordNavigation("Desktop opened")
         }
     }
     fun closeRemote(expectedEpoch:Long=remoteEpoch) {
         if(expectedEpoch!=remoteEpoch){recordNavigation("Ignored obsolete desktop teardown");return}
-        remote = null
+        live.close();remote = null
         recordNavigation("Desktop closed; return to computers")
     }
-    fun beginWindowClose():Long {remoteClosing=true;val epoch=remoteEpoch;closeRemote(epoch);return epoch}
-    fun finishWindowClose(epoch:Long) {if(epoch==remoteEpoch)remoteClosing=false}
     fun logout() {
+        live.close()
         val auth = session
         selected?.let {runCatching{accessStore.remove(ServerAddress.parse(it.url,BuildConfig.DEBUG))}}
         clearGateway(closeGrant = auth == null)
@@ -337,6 +337,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
     override fun onCleared() {
+        live.close()
         val auth = session
         clearGateway(closeGrant = auth == null)
         session = null

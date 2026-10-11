@@ -39,8 +39,8 @@ manifest = ET.fromstring(run(analyzer, 'manifest', 'print', args.apk).stdout)
 app = manifest.find('application')
 uses = manifest.find('uses-sdk')
 require(manifest.get('package') == 'dev.guacandroid', 'Unexpected production package')
-require(manifest.get(ns+'versionName') == '1.0.1', 'Unexpected public version name')
-require(manifest.get(ns+'versionCode') == '10', 'Unexpected version code')
+require(manifest.get(ns+'versionName') == '1.0.2', 'Unexpected public version name')
+require(manifest.get(ns+'versionCode') == '11', 'Unexpected version code')
 require(uses.get(ns+'minSdkVersion') == '26', 'Unexpected minimum SDK')
 require(uses.get(ns+'targetSdkVersion') == '37', 'Unexpected target SDK')
 require(app.get(ns+'debuggable', 'false') == 'false', 'APK is debuggable')
@@ -50,7 +50,11 @@ require(app.get(ns+'usesCleartextTraffic') == 'false', 'Cleartext not disabled')
 require(app.get(ns+'label') == 'GuacAndroid', 'Unexpected application label')
 permissions = sorted(e.get(ns+'name') for e in manifest.findall('uses-permission'))
 require(set(permissions) == {'android.permission.INTERNET', 'android.permission.ACCESS_LOCAL_NETWORK',
+        'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+        'android.permission.POST_NOTIFICATIONS',
         'dev.guacandroid.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}, 'Unexpected permissions')
+service=next((e for e in app.findall('service') if e.get(ns+'name')=='dev.guacandroid.RemoteSessionService'),None)
+require(service is not None and service.get(ns+'exported')=='false' and service.get(ns+'foregroundServiceType') in ('specialUse','0x40000000'), 'Session service misconfigured')
 exported = []
 for e in app:
     if e.get(ns+'exported') == 'true':

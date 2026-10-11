@@ -1,9 +1,9 @@
-# GuacAndroid v1.0.1
+# GuacAndroid v1.0.2 — draft, not published
 
-- Fixed connection progress messages sometimes remaining after the remote session is ready.
-- Added optional encrypted password storage and automatic Guacamole sign-in.
-- Preserved existing server profiles and application settings during an in-place update.
+- Remote sessions can remain connected when temporarily switching apps. An ongoing notification returns to the session or disconnects it. Android termination, force-stop, prolonged sleep/network loss, and server policy still apply.
+- Smoother two-finger wheel scrolling with short controlled momentum.
+- New independent Scroll speed slider beneath Pointer speed, saved between launches.
+- Fixed an event-order bug that could clear an interactive VNC password prompt before submission. Real laptop verification is still required.
+- Preserves encrypted password saving, automatic account sign-in, corrected connection progress, profiles and settings.
 
-Remember password is off by default. Invalid saved credentials pause automatic sign-in; network failures keep the saved password. Logout retains saved credentials without immediately signing in again. Use Forget password or uncheck the option to remove them. Existing Cloudflare and additional-authentication requirements still apply.
-
-Install the signed APK over 1.0.0 without uninstalling. This is a draft for owner review; do not publish until phone acceptance and explicit approval. APK checksums and test results accompany the build. No new remote-control features, dependencies or server changes are included.
+Install over 1.0.1 without uninstalling. Package and original certificate are unchanged; versionCode increases to 11. Allow session notifications when requested. Final phone acceptance is required before publication. See docs/MAINTENANCE-1.0.2.md for test scope and limitations.

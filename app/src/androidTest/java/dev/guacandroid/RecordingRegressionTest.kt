@@ -187,7 +187,7 @@ class RecordingRegressionTest {
             assertEquals(initial.getInt("logins"),state().getInt("logins"))
             menu("Session");tap("Reconnect");connected();assertEquals(1,state().getInt("maxActive"))
             scenario.close();SystemClock.sleep(600);scenario=ActivityScenario.launch(MainActivity::class.java)
-            waitFor("Destroying the desktop window lost the account or opened a duplicate tunnel"){device.hasObject(By.text("Second desktop"))&&state().getInt("active")==0}
+            connected();assertEquals(1,state().getInt("active"));disconnect()
             assertTrue(checkModel{model.session===auth[0]});assertEquals(initial.getInt("logins"),state().getInt("logins"))
             tap("Log out");waitFor("Explicit logout did not revoke token"){state().getInt("logouts")==initial.getInt("logouts")+1}
             assertTrue(checkModel{model.session==null&&model.selected==null})

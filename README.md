@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Maintenance status:** 1.0.2 updates the existing 1.0.1 application. This patch is pending owner phone acceptance and publication approval. See [patch validation](docs/MAINTENANCE-1.0.2.md).
+**Maintenance status:** 1.0.3 corrects VNC initialization in the existing 1.0.2 application. This patch is pending owner phone acceptance and publication approval. See [patch validation](docs/MAINTENANCE-1.0.3.md).
 
 ## Install
 

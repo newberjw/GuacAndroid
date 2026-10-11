@@ -236,3 +236,26 @@ test('pending VNC password survives the first protocol connected event',()=>{
     assert.deepEqual(argumentsSent.map(a=>[a.name,a.text,a.ended]),[['password','dummy-vnc-password',true]]);
     client.onsync();assert.equal(messages.filter(m=>m.type==='status').at(-1).state,'connected');
 });
+
+// Initial VNC required/argv occurs before guacd has allocated its display.
+test('credential dialog and focus cleanup send no input or resize before a ready frame',()=>{
+    const f=sessionFixture(),{client,ctx,events,mouseStates,keys,sizes,advance}=f;
+    client.onstatechange(2);const before=[mouseStates.length,keys.length,sizes.length];
+    client.onrequired(['password']);
+    events.blur();ctx.command({type:'release'});ctx.command({type:'mode',mode:'direct'});
+    for(const command of [{type:'key',key:65},{type:'modifier',key:0xFFE3},{type:'click'},{type:'drag'},{type:'scroll',down:true},{type:'cad'}])ctx.command(command);
+    client.onstatechange(3);advance(400); // Early sync is not proof of display readiness.
+    ctx.command({type:'release'});
+    assert.deepEqual([mouseStates.length,keys.length,sizes.length],before);
+    ctx.command({type:'arguments',values:{password:'dummy-vnc-password'}});client.onsync();advance(400);
+    ctx.command({type:'click'});assert.equal(mouseStates.length,before[0]+2);
+});
+
+test('clean tunnel closure during a password challenge ends the prompt immediately',()=>{
+    const {G,client,tunnel,messages,ctx,argumentsSent}=sessionFixture();
+    client.onstatechange(2);client.onrequired(['password']);
+    tunnel.onstatechange(G.Tunnel.State.CLOSED);
+    assert.equal(messages.filter(m=>m.type==='status').at(-1).state,'error');
+    ctx.command({type:'arguments',values:{password:'must-not-send'}});
+    assert.equal(argumentsSent.length,0);
+});

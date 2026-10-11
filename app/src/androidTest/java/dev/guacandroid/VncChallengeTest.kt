@@ -27,9 +27,9 @@ class VncChallengeTest {
             scenario.onActivity{model=it.model;model.logout();model.select(ServerProfile("vnc-fixture","VNC fixture",TestEndpoint.base,"fixture-user"))}
             await("Gateway"){model.gateState=="none"};ui{model.login("fixture-user","fixture-password")};await("Login"){model.session!=null&&!model.busy}
             val account=model.session
-            repeat(2){
+            listOf("vnc-interactive","vnc-before-sync").forEach { identifier ->
                 val argc=state().getInt("argumentsReceived")
-                ui{model.open(RemoteConnection("fixture","vnc-interactive","Interactive VNC fixture","vnc"))}
+                ui{model.open(RemoteConnection("fixture",identifier,"Interactive VNC fixture","vnc"))}
                 await("Password prompt vanished on first sync"){device.hasObject(By.text("Remote sign-in"))};SystemClock.sleep(1300)
                 assertTrue("First CONNECTED cleared challenge",device.hasObject(By.text("Remote sign-in")))
                 assertEquals(1,device.findObjects(By.clazz("android.widget.EditText")).size)

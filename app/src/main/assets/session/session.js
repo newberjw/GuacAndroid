@@ -38,17 +38,24 @@
     document.getElementById('screen').appendChild(display.getElement());
     let pointerSpeed=1, foreground=true, audioEnabled=true;
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
-    const keys=new GuacKeys((down,key)=>client.sendKeyEvent(down,key), held=>post('modifiers',{held}));
+    const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
     const scrolling=new GuacScroll(direction=>{
-        if(!connected||!foreground)return;
+        if(!inputReady()||!foreground)return;
         const state=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,direction<0,direction>0);
         client.sendMouseState(state);state.up=state.down=false;client.sendMouseState(state);
     });
     function publish(state, message = '', code = 0) { post('status', {state, message, code}); }
     const progress=new GuacProgress(publish,()=>{release();client.disconnect();});
-    client.onsync=()=>{const ticket=progress.epoch;display.flush(()=>progress.frame(ticket,display.getWidth(),display.getHeight()));};
+    // A transport/first sync can precede VNC authentication. No input or live size
+    // requests may touch its remote display until an actual frame is available.
+    function inputReady(){return connected && progress.rendered && !progress.required && !progress.terminal;}
+    client.onsync=()=>{const ticket=progress.epoch;display.flush(()=>{
+        const wasReady=progress.rendered;
+        progress.frame(ticket,display.getWidth(),display.getHeight());
+        if(!wasReady && progress.rendered)queueSize();
+    });};
     client.onstatechange = state => {
         connected = state === 3;
         progress.state(state);
@@ -76,6 +83,11 @@
     tunnel.onstatechange = state => {
         if (state === Guacamole.Tunnel.State.UNSTABLE) progress.unstable();
         else if(state === Guacamole.Tunnel.State.OPEN && connected) progress.recovered();
+        else if(state === Guacamole.Tunnel.State.CLOSED && !progress.terminal) {
+            required=[];post('requiredDone');
+            progress.fail(progress.rendered ? 'The remote tunnel closed. Reconnect explicitly.'
+                : 'The remote tunnel closed before the desktop was ready. Reconnect explicitly.');
+        }
     };
     client.onrequired = fields => {
         required = fields.slice(0,16);
@@ -104,7 +116,7 @@
         resizeTimer=setTimeout(() => {
             if(!foreground || !configuration || !viewport.clientWidth || !viewport.clientHeight) return;
             if(!started) { started=true; client.connect(''); return; }
-            if(!connected) return;
+            if(!inputReady()) return;
             const next=desiredSize();
             if(requested && requested.width===next.width && requested.height===next.height) return;
             requested=next;
@@ -120,7 +132,7 @@
         dragging = false;
         if (helper) ['left','middle','right','up','down'].forEach(b => helper.currentState[b] = false);
         if (mouse) ['left','middle','right','up','down'].forEach(b => mouse.currentState[b] = false);
-        client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,false,false));
+        if(inputReady())client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,false,false));
         post(releaseKeys ? 'released' : 'pointerReleased');
     }
     function planeLayout() {
@@ -252,7 +264,7 @@
         helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;
         mouse=new Guacamole.Mouse(plane);
         function forward(event,relative) {
-            if(epoch!==activeInput||!connected||!foreground||suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll')return;
+            if(epoch!==activeInput||!inputReady()||!foreground||suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll')return;
             const state=event.state;
             const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
             const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);
@@ -313,7 +325,7 @@
         stream.sendAck('OK', 0);
     };
     function sendClipboard(text) {
-        if(!connected) return;
+        if(!inputReady()) return;
         clearTimeout(clipboardTimer);
         const stream = client.createClipboardStream('text/plain');
         const writer = new Guacamole.StringWriter(stream);
@@ -329,7 +341,8 @@
         clipboardTimer=setTimeout(() => { if(!sent) post('clipboardStatus',{message:'No clipboard acknowledgement. This direction may be restricted or unavailable.'}); },5000);
     }
     window.command = command => {
-        if(!foreground && ['key','modifier','keyDown','keyUp','text','cad','click','drag','scroll','pan','zoom'].includes(command.type))return;
+        if((!foreground || !inputReady()) && ['key','modifier','keyDown','keyUp','text','cad','click','drag','scroll'].includes(command.type))return;
+        if(!foreground && ['pan','zoom'].includes(command.type))return;
         switch(command.type) {
             case 'foreground': foreground=command.visible===true; if(!foreground){release();clearTimeout(resizeTimer);} else requestLayout(); audio.mute(audioEnabled&&foreground);break;
             case 'scrollSpeed': scrolling.sensitivity(Number(command.value));break;
@@ -339,7 +352,7 @@
                 requested=null; queueSize(); break;
             case 'arguments': {
                 const values=command.values || {}, names=required.slice();
-                if(!names.length || names.some(n=>!['username','password','domain'].includes(n) || typeof values[n] !== 'string' || values[n].length>4096)) break;
+                if(progress.terminal || !names.length || names.some(n=>!['username','password','domain'].includes(n) || typeof values[n] !== 'string' || values[n].length>4096)) break;
                 required=[]; post('requiredDone'); progress.wait('Waiting for the remote display…');
                 names.forEach(name=>{
                     const writer=new Guacamole.StringWriter(client.createArgumentValueStream('text/plain',name));

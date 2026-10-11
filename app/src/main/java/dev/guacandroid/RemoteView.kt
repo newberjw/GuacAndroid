@@ -210,6 +210,8 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                         if(j.optString("type")=="status") {
                             val state=j.optString("state").takeIf{it in setOf("idle","connecting","waiting","credentials","connected","unstable","disconnecting","disconnected","error")} ?: "unknown"
                             if(state in setOf("connected","credentials","error","disconnected"))main.removeCallbacks(startupTimeout)
+                            // A native watchdog also covers a stalled renderer after a credential prompt.
+                            if(state=="waiting"){main.removeCallbacks(startupTimeout);main.postDelayed(startupTimeout,50000)}
                             record("Session state=$state code=${j.optInt("code",0)}")
                         }
                         event(j)
@@ -220,7 +222,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                         event(JSONObject().put("type","scriptWarning"))
                     }
                     "required" -> {
-                        try { RemoteCredentials.fields(j.getJSONArray("fields")); event(j) }
+                        try { val fields=RemoteCredentials.fields(j.getJSONArray("fields"));record("Remote credential challenge fields=${fields.size}");event(j) }
                         catch(_:Exception) { event(JSONObject().put("type","status").put("state","error")
                             .put("message","This connection requested unsupported sign-in fields. This version supports username, password and domain.")) }
                     }
@@ -234,7 +236,10 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     fun command(value: JSONObject) {
         if(value.optString("type")=="mode")inputMode=value.optString("mode","trackpad")
         if (!BuildConfig.DEBUG && value.optString("type")=="inspectDisplay") return
-        if (!disposed && ready) web.evaluateJavascript("window.command($value);", null)
+        if (!disposed && ready) {
+            if(value.optString("type")=="arguments")record("Remote credential response submitted")
+            web.evaluateJavascript("window.command($value);", null)
+        }
     }
     fun command(type: String) = command(JSONObject().put("type", type))
     fun configure(settings: DesktopSettings) { desktop=settings; command(settings.json()) }

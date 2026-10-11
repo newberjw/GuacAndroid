@@ -1,3 +1,13 @@
+# 1.0.3 focused VNC acceptance
+
+1. Install the normal signed 1.0.3 APK over the current app; **do not uninstall**. Check existing profiles, saved Guacamole password and both speed settings.
+2. Open the known-working laptop VNC entry. Leave its secure password prompt open briefly, enter its password there, and verify the desktop appears. The password stays separate from saved Guacamole account credentials.
+3. In a harmless scratch area, check pointer, click, right-click, text and scroll. Disconnect must return to authenticated Connections; explicitly reconnect once.
+4. Check RDP and Home/return on your phone. Device-specific sleep policy and touch feel still require physical-device verification.
+5. If it fails, use Session → Copy Diagnostics after failure. Do not include passwords or private desktop screenshots. Do not change the server to compensate.
+
+The sections below retain earlier background/scrolling acceptance coverage; the 1.0.3 installer supersedes the earlier installer references.
+
 # 1.0.2 focused phone acceptance
 
 1. Install the normal signed 1.0.2 APK over 1.0.1; **do not uninstall**. Confirm profiles, saved account password, cursor speed and display preferences remain.
@@ -9,18 +19,3 @@
 7. Open the actual laptop VNC connection with its password unset in Guacamole. Enter the password **only in the secure remote prompt**. Confirm a displayed desktop, pointer/keyboard, disconnect and reconnect. Try cancellation; use a deliberately incorrect password only if its server policy permits. Do not save that remote password as the Guacamole account password. Record safe status/geometry diagnostics if it still hangs.
 
 Physical touch feel, OEM power management, secure-lock behavior and the actual laptop VNC server are **not proved by emulator/synthetic tests**. No phone cable is needed to install or report these checks.
-
----
-
-# Final phone verification
-
-1. Install only the clearly marked isolated test APK for this pass, alongside the working app. Its launcher name is **GuacAndroid Verification**. Do not uninstall the development app. Its profiles stay separate; enter test profiles manually.
-2. Add your HTTPS server and sign in normally, including Cloudflare if required. Close/reopen to check profile persistence and remembered Cloudflare authorization.
-3. Open an authorized harmless desktop; verify basic pointer/tap/double-tap, two-finger scroll/right-click and Trackpad pinch zoom.
-4. In a scratch text editor verify keyboard punctuation/Enter/Backspace, Ctrl+C/Ctrl+V, modifier release and both clipboard directions where permitted.
-5. Try Auto and fixed 1920×1080; Fit/Fill/Actual/zoom/pan. Inspect taskbar/icons/all edges and the previously reported bottom gap with system bars shown/hidden.
-6. Rotate, open/close keyboard and controls, and drag the floating button; confirm alignment and no duplicate connections.
-7. Background/foreground and explicitly reconnect; no uncontrolled retries or stuck inputs.
-8. Disconnect, cancel once, then confirm. Connections must appear without signing in again. Open another authorized connection.
-9. Log out; confirm normal sign-in is required and Cloudflare grant behavior matches Privacy. Do not expect the external browser to log out.
-10. Review About, notices and readable controls at your preferred font size. Record any audio/device-specific limitation. Final production-key signing and one final signed-APK smoke test still follow approval.

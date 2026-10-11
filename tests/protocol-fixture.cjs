@@ -5,7 +5,7 @@ const ctx={Uint8Array,ArrayBuffer,navigator:{},document:{}};ctx.window=ctx;vm.cr
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
 const G=ctx.Guacamole,sockets=new Set(),geometryMode=process.argv.includes('--geometry');
 const tokens=new Set();
-const state={authMode:"normal",syncAcks:0,argumentsReceived:0,loginAttempts:0,opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
+const state={authMode:"normal",earlyInputClosures:0,syncAcks:0,argumentsReceived:0,loginAttempts:0,opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
 const remember=(list,value)=>{list.push(value);if(list.length>300)list.shift();};
 function instruction(...parts){return G.Parser.toInstruction(parts.map(String));}
 function frame(text){const data=Buffer.from(text),head=data.length<126?Buffer.from([0x81,data.length]):Buffer.from([0x81,126,data.length>>8,data.length&255]);return Buffer.concat([head,data]);}
@@ -52,7 +52,7 @@ server.on('upgrade',(req,socket)=>{
   sockets.add(socket);state.opens++;state.active=sockets.size;state.maxActive=Math.max(state.maxActive,state.active);const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: guacamole\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
   const url=new URL(req.url,'http://fixture');state.audioFormats=url.searchParams.getAll('GUAC_AUDIO');state.lastConnection={source:url.searchParams.get('GUAC_DATA_SOURCE'),id:url.searchParams.get('GUAC_ID')};let width=Number(url.searchParams.get('GUAC_WIDTH')),height=Number(url.searchParams.get('GUAC_HEIGHT'));
-  const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=url.searchParams.get('GUAC_ID')==='vnc-interactive';
+  const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=['vnc-interactive','vnc-before-sync'].includes(url.searchParams.get('GUAC_ID'));
   const parser=new G.Parser(),streams=new Map(),credentials={};let authenticated=false,buffer=Buffer.alloc(0);
   const send=(...parts)=>socket.write(frame(instruction(...parts)));
   socket.requireCredentials=()=>{authenticated=false;credentials.username=credentials.password='';send('required','username','password');};
@@ -75,6 +75,7 @@ server.on('upgrade',(req,socket)=>{
   };
   parser.oninstruction=(op,args)=>{
     if(op===''){socket.write(frame(instruction('',...args)));return;}
+    if(interactive&&!authenticated&&['mouse','key','size'].includes(op)){state.earlyInputClosures++;socket.end(Buffer.from([0x88,2,3,232]));return;}
     if(op==='argv'&&['username','password','domain'].includes(args[2])){streams.set(args[0],{name:args[2],value:''});send('ack',args[0],'OK',0);}
     if(op==='blob'&&streams.has(args[0])){const s=streams.get(args[0]);s.value+=Buffer.from(args[1],'base64').toString('utf8');send('ack',args[0],'OK',0);}
     if(op==='end'&&streams.has(args[0])){const s=streams.get(args[0]);state.argumentsReceived++;credentials[s.name]=s.value;streams.delete(args[0]);
@@ -99,7 +100,7 @@ server.on('upgrade',(req,socket)=>{
     if(opcode===8){socket.end(Buffer.from([0x88,2,3,232]));return;}if(opcode===1)parser.receive(data.toString('utf8'));
   }});
   socket.on('error',()=>{});socket.on('close',()=>{sockets.delete(socket);state.active=sockets.size;clearInterval(timer);});
-  send('',crypto.randomUUID());if(interactive){send('required','password');send('sync',Date.now());}else if(geometryMode){authenticated=true;draw();console.log('Geometry fixture connected');}else{send('required','username','password');console.log('Credential prompt sent');}
+  send('',crypto.randomUUID());if(interactive){send('required','password');if(url.searchParams.get('GUAC_ID')!=='vnc-before-sync')send('sync',Date.now());}else if(geometryMode){authenticated=true;draw();console.log('Geometry fixture connected');}else{send('required','username','password');console.log('Credential prompt sent');}
   const timer=setInterval(()=>{if(authenticated)send('sync',Date.now());},1000);
 });
 server.listen(8786,'127.0.0.1',()=>console.log('Client protocol fixture ready on loopback port 8786; expires after 15 minutes.'));

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 — prepared, unpublished
+
+- Prevent input cleanup, keyboard/mouse actions and live resize requests before a usable remote frame. This corrects a VNC failure caused by sending mouse input while an interactive password prompt was still pending.
+- End the password prompt and show a clear failure if the tunnel closes during initialization, including normal WebSocket close codes. Never submit credentials to an already closed tunnel.
+- Keep a native timeout active after password submission in case the renderer stalls.
+- Preserve 1.0.2 background sessions, scrolling/sensitivity, encrypted account sign-in and existing app data. Remote VNC passwords remain memory-only.
+
 ## 1.0.2 — prepared, unpublished
 
 - Keep a user-started remote desktop alive through temporary backgrounding and Activity replacement, with an ongoing Return/Disconnect notification. Explicit disconnect/exit ends the service.

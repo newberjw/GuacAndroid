@@ -79,7 +79,7 @@ function sessionFixture() {
         client=this;
         this.getDisplay=()=>display;
         this.sendKeyEvent=(down,key)=>keys.push([down,key]);
-        this.sendMouseState=state=>{mouseEvents++;mouseStates.push({...state});};
+        this.sendMouseState=state=>{mouseEvents++;mouseStates.push({...state});display.cursorX=Math.floor(state.x);display.cursorY=Math.floor(state.y);};
         this.sendSize=(w,h)=>sizes.push([w,h]);
         this.connect=()=>{opens++;this.onstatechange(3);display.onresize();this.onsync?.();};
         this.createArgumentValueStream=(mime,name)=>{
@@ -292,4 +292,13 @@ test('zero-duration movement on one axis preserves pointer, clicks, and a follow
     assert.ok(mouseStates.every(s=>Number.isFinite(s.x)&&Number.isFinite(s.y)));
     assert.ok(mouseStates.at(-1).y>400,'The stationary axis must recover, not stay at zero');
     assert.equal(presses(mouseStates).length,1);assert.equal(mouseStates.at(-1).left,false);
+});
+
+test('pointer-path diagnostics distinguish changed output and server cursor updates without values',()=>{
+    const {ctx,stage,advance,tunnel}=sessionFixture(),plane=stage.child;
+    plane.dispatch('touchstart',[{clientX:100,clientY:100}]);advance(20);
+    plane.dispatch('touchmove',[{clientX:140,clientY:110}]);
+    let d=ctx.inputDiagnostics();assert.ok(d.motionChanges>0);assert.equal(d.cursorUpdates,d.motionChanges);assert.equal(d.cursorMatchesPointer,true);
+    tunnel.oninstruction('mouse',['0','0']);d=ctx.inputDiagnostics();assert.equal(d.serverMouse,1);assert.equal(d.serverMouseMatches,0);
+    assert.ok(!Object.keys(d).some(k=>['x','y','password','text','key','token'].includes(k)));
 });

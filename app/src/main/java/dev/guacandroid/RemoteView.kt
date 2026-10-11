@@ -74,8 +74,9 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     private var nativeTouches=0L
     private var bridgeMouse=0L
     private var bridgeKeys=0L
+    private var acceptedMouse=0L
     fun captureDiagnostics(done:(String)->Unit) {
-        val base=diagnostics()+"\nNative touch events=$nativeTouches; bridge mouse packets=$bridgeMouse; bridge key packets=$bridgeKeys; visible=$visible; ready=$ready; ended=$ended"
+        val base=diagnostics()+"\nNative touch events=$nativeTouches; bridge mouse packets=$bridgeMouse; bridge key packets=$bridgeKeys; socket accepted mouse=$acceptedMouse; visible=$visible; ready=$ready; ended=$ended"
         if(disposed || !ready){done(base+"\nInput snapshot unavailable");return}
         var finished=false
         fun finish(value:String){if(!finished){finished=true;done(value)}}
@@ -85,8 +86,8 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
             main.removeCallbacks(timeout)
             val result=runCatching {
                 val j=JSONObject(org.json.JSONTokener(raw).nextValue().toString())
-                val counts=listOf("starts","moves","ends","cancels","forwarded","blocked","invalid","epoch","planeWidth","planeHeight").joinToString("; "){"$it=${j.optLong(it,0).coerceAtLeast(0)}"}
-                val flags=listOf("ready","connected","rendered","required","terminal","foreground","hidden","hit","pointerFinite").joinToString("; "){"$it=${j.optBoolean(it)}"}
+                val counts=listOf("starts","moves","ends","cancels","forwarded","blocked","invalid","motionChanges","cursorUpdates","serverMouse","serverMouseMatches","epoch","planeWidth","planeHeight").joinToString("; "){"$it=${j.optLong(it,0).coerceAtLeast(0)}"}
+                val flags=listOf("ready","connected","rendered","required","terminal","foreground","hidden","hit","pointerFinite","cursorMatchesPointer").joinToString("; "){"$it=${j.optBoolean(it)}"}
                 val mode=j.optString("mode").takeIf{it in setOf("trackpad","direct","pan")}?:"unknown"
                 val block=j.optString("lastBlock").takeIf{it in setOf("none","retired","not-ready","background","gesture")}?:"unknown"
                 "\nInput mode=$mode; last block=$block\n$counts\n$flags"
@@ -218,7 +219,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                         val instruction=j.getString("data")
                         if(instruction.startsWith("5.mouse,"))bridgeMouse++
                         if(instruction.startsWith("3.key,"))bridgeKeys++
-                        transport.send(instruction)
+                        if(transport.send(instruction) && instruction.startsWith("5.mouse,"))acceptedMouse++
                     }
                     "close" -> { transport.close(); ended = true }
                     "bounds" -> {

@@ -40,13 +40,23 @@
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
     const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
-    const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,invalid:0,lastBlock:'none'};
+    const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,invalid:0,motionChanges:0,cursorUpdates:0,serverMouse:0,serverMouseMatches:0,lastBlock:'none'};
+    // Observe only mouse-event counts, retaining Apache's sole protocol handler unchanged.
+    const handleInstruction=tunnel.oninstruction;
+    tunnel.oninstruction=(opcode,args)=>{
+        if(opcode==='mouse') {
+            inputMetrics.serverMouse++;
+            if(Number(args[0])===Math.floor(pointer.x)&&Number(args[1])===Math.floor(pointer.y))inputMetrics.serverMouseMatches++;
+        }
+        handleInstruction?.(opcode,args);
+    };
     // Explicit diagnostics only: states/counts, never coordinates, key values or credentials.
     window.inputDiagnostics=()=>{
         const r=plane?.getBoundingClientRect?.();
         return {...inputMetrics,mode,epoch:activeInput,ready:inputReady(),connected,rendered:progress.rendered,
             required:progress.required,terminal:progress.terminal,foreground,hidden:document.hidden===true,
             pointerFinite:Number.isFinite(pointer.x)&&Number.isFinite(pointer.y),
+            cursorMatchesPointer:display.cursorX===Math.floor(pointer.x)&&display.cursorY===Math.floor(pointer.y),
             planeWidth:Math.round(r?.width||0),planeHeight:Math.round(r?.height||0),
             hit:!!plane&&document.elementFromPoint?.(geometry.vw/2,geometry.vh/2)===plane};
     };
@@ -293,10 +303,14 @@
             inputMetrics.forwarded++;
             const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
             const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);
+            const beforeX=Math.floor(pointer.x),beforeY=Math.floor(pointer.y);
             // Explicit remote coordinates: do not ask Client to scale them a second time.
             pointer=relative?geometry.relative(pointer,x,y,pointerSpeed):{x:Math.max(0,Math.min(geometry.w-1,x/geometry.scale)),y:Math.max(0,Math.min(geometry.h-1,y/geometry.scale))};
             if(relative){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
+            const moved=Math.floor(pointer.x)!==beforeX||Math.floor(pointer.y)!==beforeY;
+            if(moved)inputMetrics.motionChanges++;
             client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,state.left||dragging,state.middle,state.right,state.up,state.down));
+            if(moved&&display.cursorX===Math.floor(pointer.x)&&display.cursorY===Math.floor(pointer.y))inputMetrics.cursorUpdates++;
             display.showCursor(true);
             if(relative){geometry.follow(pointer.x,pointer.y);paint();}
         }

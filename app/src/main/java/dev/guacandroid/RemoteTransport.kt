@@ -63,8 +63,11 @@ class RemoteTransport(private val api: GuacamoleApi, private val session: LoginS
             }
         })
     }
-    @Synchronized fun send(data: String) {
-        if (data.length <= 1024 * 1024 && socket?.send(data) == false) emit("error", "Tunnel send queue is full or closed.", 1006)
+    @Synchronized fun send(data: String):Boolean {
+        if(data.length>1024*1024)return false
+        val accepted=socket?.send(data)
+        if(accepted==false)emit("error", "Tunnel send queue is full or closed.", 1006)
+        return accepted==true
     }
     @Synchronized fun close(done:()->Unit={}) {
         completion+=done

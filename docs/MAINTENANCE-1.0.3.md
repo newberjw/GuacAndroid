@@ -46,3 +46,8 @@ Emulator is the existing API 37 phone; synthetic tests run in the isolated verif
 ## Code 14 pointer correction
 
 The final candidate rejects invalid helper coordinates before they can corrupt retained pointer state, preserving button release at the last valid position. The official Apache bundle is unchanged. Code 14 passes the signed build, 27 JVM tests, 49 JavaScript tests, lint (0 errors / 37 existing warnings), and three focused emulator suites: InvalidPointerTest, VncChallengeTest and TrackpadGestureTest. Normal code 13 upgraded in place; saved account sign-in and the existing connection list returned. Live laptop acceptance and physical-phone control remain pending; no new claim of complete background-suite success is made.
+
+
+## Live acceptance correction — 2026-10-11
+
+Code 14 still fails real-laptop pointer control. Its finite-coordinate guard passes regression tests but is not a resolution of the reported freeze. Input counts show valid, unblocked forwarding; diagnostic code 15 adds narrowly scoped movement/cursor/send-queue counters to locate the remaining failure. No publication is authorized. See VNC-INPUT-FOLLOWUP.md.

@@ -259,3 +259,16 @@ test('clean tunnel closure during a password challenge ends the prompt immediate
     ctx.command({type:'arguments',values:{password:'must-not-send'}});
     assert.equal(argumentsSent.length,0);
 });
+
+test('explicit input diagnostics report only safe states and event counts',()=>{
+    const {ctx,client,stage,advance}=sessionFixture();
+    client.onrequired(['password']);
+    stage.child.dispatch('touchstart',[{clientX:100,clientY:100}]);advance(100);
+    stage.child.dispatch('touchmove',[{clientX:150,clientY:100}]);
+    let state=ctx.inputDiagnostics();assert.equal(state.ready,false);assert.equal(state.lastBlock,'not-ready');assert.ok(state.blocked>0);
+    ctx.command({type:'arguments',values:{password:'sensitive-dummy-password'}});client.onsync();
+    stage.child.dispatch('touchmove',[{clientX:200,clientY:100}]);stage.child.dispatch('touchend',[]);
+    state=ctx.inputDiagnostics();assert.equal(state.ready,true);assert.ok(state.forwarded>0);assert.equal(state.starts,1);assert.equal(state.moves,2);
+    assert.equal(state.mode,'trackpad');assert.ok(!JSON.stringify(state).includes('sensitive-dummy-password'));
+    assert.ok(!Object.keys(state).some(k=>['x','y','password','text','key','token'].includes(k)));
+});

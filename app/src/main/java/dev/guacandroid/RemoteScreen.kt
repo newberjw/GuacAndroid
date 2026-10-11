@@ -125,7 +125,10 @@ import kotlin.math.roundToInt
         model.live.close{model.closeRemote(remoteEpoch);if(exitAfterDisconnect)activity.finishAndRemoveTask()}
     }
     fun configure(value:DesktopSettings){desktop=value;displayStore.write(auth.server.toString(),connection,value);controller.configure(value)}
-    fun copyDiagnostics(){(activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid diagnostics",controller.diagnostics()+"\n"+model.navigationDiagnostics()));diagnosticsCopied=true}
+    fun copyDiagnostics(){controller.captureDiagnostics { report ->
+        (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid diagnostics",report+"\n"+model.navigationDiagnostics()))
+        diagnosticsCopied=true
+    }}
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(
         if(showBars)WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.captionBar
     ).imePadding()) {

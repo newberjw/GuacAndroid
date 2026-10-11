@@ -40,6 +40,15 @@
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
     const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
+    const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,lastBlock:'none'};
+    // Explicit diagnostics only: states/counts, never coordinates, key values or credentials.
+    window.inputDiagnostics=()=>{
+        const r=plane?.getBoundingClientRect?.();
+        return {...inputMetrics,mode,epoch:activeInput,ready:inputReady(),connected,rendered:progress.rendered,
+            required:progress.required,terminal:progress.terminal,foreground,hidden:document.hidden===true,
+            planeWidth:Math.round(r?.width||0),planeHeight:Math.round(r?.height||0),
+            hit:!!plane&&document.elementFromPoint?.(geometry.vw/2,geometry.vh/2)===plane};
+    };
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
     const scrolling=new GuacScroll(direction=>{
         if(!inputReady()||!foreground)return;
@@ -192,6 +201,8 @@
         const epoch=++activeInput;
         plane?.remove(); helper=mouse=null;
         plane=document.createElement('div');plane.className='input-plane';viewport.appendChild(plane);planeLayout();
+        for(const [event,counter] of [['touchstart','starts'],['touchmove','moves'],['touchend','ends'],['touchcancel','cancels']])
+            plane.addEventListener(event,()=>inputMetrics[counter]++,true);
         if(mode==='pan') {
             let gesture=null;
             const point=e=>{
@@ -264,7 +275,10 @@
         helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;
         mouse=new Guacamole.Mouse(plane);
         function forward(event,relative) {
-            if(epoch!==activeInput||!inputReady()||!foreground||suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll')return;
+            const block=epoch!==activeInput?'retired':!inputReady()?'not-ready':!foreground?'background':
+                suppressTouchMouse||touchIntent==='pinch'||touchIntent==='scroll'?'gesture':'none';
+            if(block!=='none'){inputMetrics.blocked++;inputMetrics.lastBlock=block;return;}
+            inputMetrics.forwarded++;
             const state=event.state;
             const x=state.x+(relative||mode==='direct'?0:Math.min(0,geometry.x)-geometry.x);
             const y=state.y+(relative||mode==='direct'?0:Math.min(0,geometry.y)-geometry.y);

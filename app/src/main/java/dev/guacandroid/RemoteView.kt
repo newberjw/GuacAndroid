@@ -71,9 +71,34 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     fun geometryDiagnostics():String = "$chromeDiagnostic\n${viewportInfo()}\n$displayDiagnostic\n$boundsDiagnostic\n$paintDiagnostic"
     fun diagnostics():String = "GuacAndroid ${BuildConfig.VERSION_NAME}; Android ${android.os.Build.VERSION.SDK_INT}; WebView ${WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: "unknown"}\nTransport: WebSocket\n${geometryDiagnostics()}\n"+diagnosticEvents.joinToString("\n")
+    private var nativeTouches=0L
+    private var bridgeMouse=0L
+    private var bridgeKeys=0L
+    fun captureDiagnostics(done:(String)->Unit) {
+        val base=diagnostics()+"\nNative touch events=$nativeTouches; bridge mouse packets=$bridgeMouse; bridge key packets=$bridgeKeys; visible=$visible; ready=$ready; ended=$ended"
+        if(disposed || !ready){done(base+"\nInput snapshot unavailable");return}
+        var finished=false
+        fun finish(value:String){if(!finished){finished=true;done(value)}}
+        val timeout=Runnable{finish(base+"\nInput snapshot timed out")}
+        main.postDelayed(timeout,2000)
+        web.evaluateJavascript("JSON.stringify(window.inputDiagnostics())") { raw ->
+            main.removeCallbacks(timeout)
+            val result=runCatching {
+                val j=JSONObject(org.json.JSONTokener(raw).nextValue().toString())
+                val counts=listOf("starts","moves","ends","cancels","forwarded","blocked","epoch","planeWidth","planeHeight").joinToString("; "){"$it=${j.optLong(it,0).coerceAtLeast(0)}"}
+                val flags=listOf("ready","connected","rendered","required","terminal","foreground","hidden","hit").joinToString("; "){"$it=${j.optBoolean(it)}"}
+                val mode=j.optString("mode").takeIf{it in setOf("trackpad","direct","pan")}?:"unknown"
+                val block=j.optString("lastBlock").takeIf{it in setOf("none","retired","not-ready","background","gesture")}?:"unknown"
+                "\nInput mode=$mode; last block=$block\n$counts\n$flags"
+            }.getOrDefault("\nInput snapshot unavailable")
+            finish(base+result)
+        }
+    }
     val web = WebView(this.context)
     val ime = RemoteImeView(this.context, ::command)
     val view = FrameLayout(this.context)
+    @SuppressLint("ClickableViewAccessibility") // Non-consuming observer: WebView retains all click/accessibility handling.
+    private fun observeTouches(){web.setOnTouchListener { _, _ -> nativeTouches++; false }}
     private fun viewportInfo():String {
         val xy=IntArray(2);web.getLocationInWindow(xy)
         val insets=androidx.core.view.ViewCompat.getRootWindowInsets(web)
@@ -114,6 +139,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web.setBackgroundColor(Color.rgb(16, 22, 25))
         web.isSaveEnabled = false
+        observeTouches()
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false)
         // Reconcile after the native layout, not from stale dimensions during an inset animation.
         fun updateViewport(){web.post{publishSafeArea();command("viewportChanged")}}
@@ -188,7 +214,12 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                 when (j.optString("type")) {
                     "ready" -> { ready = true;command(JSONObject().put("type","foreground").put("visible",visible)); publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","scrollSpeed").put("value",prefs.getFloat("scroll-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true))) }
                     "open" -> if (ready && !ended) transport.open(j.optDouble("width", 1280.0).toInt(), j.optDouble("height", 720.0).toInt(), j.optDouble("dpi", 96.0).toInt(),(j.optJSONArray("audio")?:org.json.JSONArray()).let{a->(0 until minOf(a.length(),2)).map{a.optString(it)}.filter{it in setOf("audio/L8","audio/L16")}.distinct()})
-                    "send" -> if (ready && !ended) transport.send(j.getString("data"))
+                    "send" -> if (ready && !ended) {
+                        val instruction=j.getString("data")
+                        if(instruction.startsWith("5.mouse,"))bridgeMouse++
+                        if(instruction.startsWith("3.key,"))bridgeKeys++
+                        transport.send(instruction)
+                    }
                     "close" -> { transport.close(); ended = true }
                     "bounds" -> {
                         fun number(value:Double)=(kotlin.math.round(value*100)/100).toString()

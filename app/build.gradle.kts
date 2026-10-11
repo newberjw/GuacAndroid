@@ -10,8 +10,8 @@ android {
         applicationId = "dev.guacandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.0.3"
+        versionCode = 13
+        versionName = "1.0.3-input-check"
         val projectUrl = providers.gradleProperty("projectUrl").orElse("").get()
         require(projectUrl.isEmpty() || projectUrl.matches(Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
         buildConfigField("String", "PROJECT_URL", "\"$projectUrl\"")

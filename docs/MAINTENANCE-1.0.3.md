@@ -38,6 +38,7 @@ Official references: [VNC input](https://github.com/apache/guacamole-server/blob
 - PASS: APK package/version/non-debuggable flags, original certificate comparison, HTTPS and backup rules, four ABIs and unchanged Apache bundle hash.
 - PASS: background lifecycle and recording input/layout suites. Five focused emulator suites pass in total, including native keyboard, live tunnel retention, notification actions and explicit reconnect.
 - PASS: normal 1.0.2 → 1.0.3 installation with -r. Full profiles/control/display/encrypted-password preference maps preserved; dummy saved password decrypts with its existing Keystore key; both speed settings preserved. Synthetic records removed and original settings restored. Existing real account automatically signed in and opened Connections after upgrade.
-- PENDING: corrected live laptop connection; the owner is entering its remote password directly.
+- PASS: owner entered the remote VNC password on 1.0.3 and confirmed the live laptop desktop appeared. Diagnostics report Connected with a 1920 × 1200 desktop.
+- OPEN: owner reports no control despite browser control with the same password. Pointer-only follow-up reproduced unreliable/no movement; a local view reset produced one visible movement but subsequent motions remained ineffective. This is not resolved. See VNC-INPUT-FOLLOWUP.md.
 
 Emulator is the existing API 37 phone; synthetic tests run in the isolated verification package and use dummy credentials. Physical-phone behavior, other VNC implementations and other Android versions still require verification. Transport remains WebSocket-only. No publication is authorized.

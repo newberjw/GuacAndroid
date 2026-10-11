@@ -35,6 +35,11 @@ class TrackpadGestureTest {
         scenario.onActivity{it.activeRemote!!.web.evaluateJavascript("""(()=>{const s=document.getElementById('stage'),v=document.getElementById('viewport');return JSON.stringify({x:parseFloat(s.style.left),y:parseFloat(s.style.top),w:parseFloat(s.style.width),h:parseFloat(s.style.height),vw:v.clientWidth,vh:v.clientHeight,dpr:devicePixelRatio});})()"""){s->ref.set(s);latch.countDown()}}
         assertTrue(latch.await(5,TimeUnit.SECONDS));return JSONObject(JSONTokener(ref.get()).nextValue().toString())
     }
+    private fun snapshot(label:String){
+        val latch=CountDownLatch(1)
+        scenario.onActivity{it.activeRemote!!.captureDiagnostics{report->File(output,"input-$label.txt").writeText(report);latch.countDown()}}
+        assertTrue("Diagnostic snapshot stalled",latch.await(4,TimeUnit.SECONDS))
+    }
     private fun cmd(type:String,field:String?=null,value:Any?=null){scenario.onActivity{it.activeRemote!!.command(JSONObject().put("type",type).apply{if(field!=null)put(field,value)})};SystemClock.sleep(150)}
     private fun masks(start:Int):List<Int>{val events=state().getJSONArray("mouse");return(start until events.length()).map{events.getJSONArray(it).getInt(2)}}
     private fun noPress(start:Int){assertTrue("Pinch leaked remote input: ${masks(start)}",masks(start).all{it==0})}
@@ -80,9 +85,9 @@ class TrackpadGestureTest {
             for(landscape in listOf(false,true)){
                 if(landscape){device.setOrientationLeft();SystemClock.sleep(1000);cmd("fit")}
                 val label=if(landscape)"landscape"else"portrait"
-                var initial=geometry();var count=state().getJSONArray("mouse").length()
+                snapshot("$label-before");var initial=geometry();var count=state().getJSONArray("mouse").length()
                 gesture(points(.24f),points(.64f),trailing=true)
-                val enlarged=geometry();assertTrue("Trackpad pinch did not enlarge $label",enlarged.getDouble("w")>initial.getDouble("w")*2);noPress(count)
+                snapshot("$label-after");val enlarged=geometry();assertTrue("Trackpad pinch did not enlarge $label",enlarged.getDouble("w")>initial.getDouble("w")*2);noPress(count)
                 device.takeScreenshot(File(output,"$label-pinch-in.png"))
                 count=state().getJSONArray("mouse").length();gesture(points(.64f),points(.30f))
                 assertTrue("Trackpad pinch did not shrink $label",geometry().getDouble("w")<enlarged.getDouble("w")*.6);noPress(count)
@@ -95,7 +100,7 @@ class TrackpadGestureTest {
                 count=state().getJSONArray("mouse").length();gesture(points(.3f),points(.3f),1)
                 assertEquals("Two-finger right-click count",1,masks(count).count{it==4});assertEquals(0,masks(count).last())
                 assertEquals("Right-click changed zoom",initial.getDouble("w"),geometry().getDouble("w"),.1)
-                cmd("click","right",true);assertEquals("Toolbar right-click regressed",2,masks(count).count{it==4})
+                cmd("click","right",true);waitFor("Toolbar right-click regressed"){masks(count).count{it==4}==2}
                 cmd("drag");count=state().getJSONArray("mouse").length()
                 gesture(points(.12f,vertical=true),points(.28f,vertical=true),6,trailing=true);noPress(count)
                 // Verify the direct helper still targets the right remote pixel after pinch.
@@ -139,6 +144,9 @@ class TrackpadGestureTest {
             assertEquals("Local gestures opened another tunnel",opens,state().getInt("opens"));assertEquals(1,state().getInt("active"))
             results+="PASS: one tunnel stayed active; no remote resolution requests from local gestures. Synthetic protocol fixture; physical-touch feel and a real Guacamole session not asserted."
             File(output,"results.txt").writeText(results.joinToString("\n"));scenario.onActivity{File(output,"diagnostics.txt").writeText(it.activeRemote!!.diagnostics())}
+        } catch(failure:Throwable) {
+            runCatching{snapshot("failure");val s=state();File(output,"fixture-failure.txt").writeText(listOf("opens","active","syncSent","syncAcks").joinToString{ "$it=${s.optInt(it)}" })}
+            throw failure
         } finally {
             scenario.onActivity{if(::model.isInitialized&&model.session!=null)model.logout()};SystemClock.sleep(300);scenario.close();device.setOrientationNatural();device.unfreezeRotation()
             prefs.edit().clear().apply{original.forEach{(k,v)->when(v){is String->putString(k,v);is Int->putInt(k,v);is Float->putFloat(k,v);is Boolean->putBoolean(k,v);is Long->putLong(k,v)}}}.commit()

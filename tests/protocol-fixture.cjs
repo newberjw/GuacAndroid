@@ -5,7 +5,7 @@ const ctx={Uint8Array,ArrayBuffer,navigator:{},document:{}};ctx.window=ctx;vm.cr
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
 const G=ctx.Guacamole,sockets=new Set(),geometryMode=process.argv.includes('--geometry');
 const tokens=new Set();
-const state={authMode:"normal",earlyInputClosures:0,syncAcks:0,argumentsReceived:0,loginAttempts:0,opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
+const state={authMode:"normal",earlyInputClosures:0,syncSent:0,syncAcks:0,argumentsReceived:0,loginAttempts:0,opens:0,active:0,maxActive:0,logins:0,logouts:0,expired:false,forbidden:false,lastConnection:null,audioFormats:[],audioAcks:0,toneRequests:0,resizes:[],mouse:[],keys:[]};
 const remember=(list,value)=>{list.push(value);if(list.length>300)list.shift();};
 function instruction(...parts){return G.Parser.toInstruction(parts.map(String));}
 function frame(text){const data=Buffer.from(text),head=data.length<126?Buffer.from([0x81,data.length]):Buffer.from([0x81,126,data.length>>8,data.length&255]);return Buffer.concat([head,data]);}
@@ -55,7 +55,7 @@ server.on('upgrade',(req,socket)=>{
   const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=['vnc-interactive','vnc-before-sync'].includes(url.searchParams.get('GUAC_ID'));
   if(vnc){width=1920;height=1200;} // Fixed laptop-like geometry; VNC peer does not support resize.
   const parser=new G.Parser(),streams=new Map(),credentials={};let authenticated=false,buffer=Buffer.alloc(0);
-  const send=(...parts)=>socket.write(frame(instruction(...parts)));
+  const send=(...parts)=>{if(parts[0]==="sync")state.syncSent++;return socket.write(frame(instruction(...parts)));};
   socket.requireCredentials=()=>{authenticated=false;credentials.username=credentials.password='';send('required','username','password');};
   socket.tone=()=>{if(!state.audioFormats.includes('audio/L16'))return;
     send('audio',31,'audio/L16;rate=44100,channels=1');

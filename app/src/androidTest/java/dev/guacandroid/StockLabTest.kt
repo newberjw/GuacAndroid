@@ -1,0 +1,121 @@
+package dev.guacandroid
+
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+/** Requires the private, disposable stock lab. Never accepts an arbitrary destination. */
+class StockLabTest {
+    private val instrument = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrument)
+    private fun ui(action: () -> Unit) = instrument.runOnMainSync(action)
+    private fun waitFor(message: String, predicate: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + 45000
+        while (SystemClock.elapsedRealtime() < until) {
+            if (predicate()) return
+            SystemClock.sleep(120)
+        }
+        fail(message)
+    }
+
+    @Test fun accountAcrossAppUpdate() {
+        val context=instrument.targetContext
+        check(context.packageName=="dev.guacandroid.releasecheck")
+        val phase=InstrumentationRegistry.getArguments().getString("stockUpgrade") ?: return
+        val profile=ServerProfile("stock-upgrade","Upgrade lab","https://10.0.2.2:18786/guacamole/","labuser")
+        val version=context.packageManager.getPackageInfo(context.packageName,0).versionName
+        ActivityScenario.launch(MainActivity::class.java).use { scene ->
+            lateinit var model:AppModel
+            scene.onActivity { model=it.model }
+            if(phase=="seed") {
+                assertEquals("1.0.3",version)
+                ui { model.logout();model.save(profile);model.select(profile) }
+                waitFor("Old client discovery"){model.gateState=="none"}
+                val password=File(context.getExternalFilesDir(null),"stock-account").readText().trim()
+                ui { model.chooseRememberPassword(true);model.login(profile.username,password) }
+            } else {
+                require(phase=="verify")
+                assertEquals("1.0.4",version)
+            }
+            waitFor("Stock login across update") { model.session!=null && !model.busy && model.folders.any{f->f.connections.any{it.name=="Lab RDP"}} }
+            assertEquals(profile.id,model.selected?.id)
+            assertTrue(model.passwords.automaticAllowed(profile))
+            if(phase=="verify")ui{model.logout();model.delete(profile)}
+        }
+    }
+
+    @Test fun signInOpenBothDesktopsAndReuseSavedPassword() {
+        val context = instrument.targetContext
+        check(context.packageName == "dev.guacandroid.releasecheck")
+        val dir = context.getExternalFilesDir(null)!!
+        val profile = ServerProfile("disposable-stock-lab", "Stock lab", "https://10.0.2.2:18786/guacamole/", "labuser")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        lateinit var model: AppModel
+        try {
+            scenario.onActivity { activity ->
+                model = activity.model
+                model.logout()
+                model.save(profile)
+                model.forgetPassword(profile)
+                model.select(profile)
+            }
+            waitFor("Stock gateway discovery") { model.gateState == "none" }
+            ui {
+                model.chooseRememberPassword(true)
+                model.login(profile.username, File(dir, "stock-account").readText().trim())
+            }
+            waitFor("Stock authentication and listing") { model.session != null && !model.busy }
+            val account = model.session
+            val entries = model.folders.flatMap { it.connections }
+            for (name in listOf("Lab RDP", "Lab VNC prompt")) {
+                val entry = entries.single { it.name == name }
+                ui { model.open(entry) }
+                if (entry.protocol == "vnc") {
+                    waitFor("Stock VNC password prompt") { device.hasObject(By.text("Remote sign-in")) }
+                    device.findObject(By.clazz("android.widget.EditText")).text = File(dir, "stock-desktop").readText().trim()
+                    device.findObject(By.text("Continue")).click()
+                }
+                waitFor("Stock $name first display") {
+                    model.live.controller?.sessionState == "connected" && !device.hasObject(By.text("Remote sign-in"))
+                }
+                val controller = model.live.controller!!
+                assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
+                if (entry.protocol == "vnc") {
+                    // The lab's only X11 application is a focused disposable xterm.
+                    ui {
+                        controller.command(JSONObject().put("type", "text").put("text", "touch /tmp/guacandroid-input"))
+                        controller.command(JSONObject().put("type", "key").put("key", 65293))
+                    }
+                    SystemClock.sleep(700)
+                    if(InstrumentationRegistry.getArguments().getString("stockClipboard")=="true"){
+                        ui { controller.command(JSONObject().put("type","clipboard").put("text","lab-outgoing")) }
+                        SystemClock.sleep(1000)
+                        ui {
+                            controller.command(JSONObject().put("type","text")
+                                .put("text","xclip -selection clipboard -o > /tmp/guacandroid-paste; printf lab-return | xclip -selection clipboard -i"))
+                            controller.command(JSONObject().put("type","key").put("key",65293))
+                        }
+                        device.findObject(By.desc("Session controls")).click()
+                        waitFor("Clipboard tab"){device.hasObject(By.text("Clip"))}
+                        device.findObject(By.text("Clip")).click()
+                        waitFor("Clipboard from stock desktop"){device.hasObject(By.text("lab-return"))}
+                    }
+                }
+                ui { model.live.disconnect() }
+                waitFor("Return to connections") { model.remote == null && !model.remoteClosing }
+                assertSame(account, model.session)
+            }
+            ui { model.logout(); model.select(profile) }
+            waitFor("Stock automatic sign-in") { model.session != null && !model.busy && model.folders.isNotEmpty() }
+        } finally {
+            ui { model.logout(); model.delete(profile) }
+            scenario.close()
+        }
+    }
+}

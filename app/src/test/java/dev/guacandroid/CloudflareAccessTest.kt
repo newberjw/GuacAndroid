@@ -63,13 +63,13 @@ class CloudflareAccessTest {
     @Test fun credentialsStayWithinOriginAndDeploymentPathAndAreCleared() {
         val grant = AccessGrant(server,"fixture-token",System.currentTimeMillis()/1000+3600)
         val target = server.endpoint("websocket-tunnel")
-        assertEquals("fixture-token",grant.authorize(Request.Builder().url(target),target).build().header("cf-access-token"))
+        assertEquals("fixture-token",grant.authorize(Request.Builder().url(target)).build().header("cf-access-token"))
         listOf("https://remote.example.com:8443/nested/guac-evil/api/", "https://other.example.com:8443/nested/guac/",
             "https://remote.example.com/nested/guac/", "http://remote.example.com:8443/nested/guac/", "https://remote.example.com:8443/nested/else/").forEach {
-            val url=it.toHttpUrl();assertThrows(AccessFailure::class.java) {grant.authorize(Request.Builder().url(url),url)}
+            val url=it.toHttpUrl();assertThrows(AccessFailure::class.java) {grant.authorize(Request.Builder().url(url))}
         }
         assertFalse(grant.toString().contains("fixture-token"))
-        grant.close();assertThrows(AccessFailure::class.java) {grant.authorize(Request.Builder().url(target),target)}
+        grant.close();assertThrows(AccessFailure::class.java) {grant.authorize(Request.Builder().url(target))}
     }
     @Test fun browserHandoffKeepsBasePathAndUsesFreshKeys() {
         val first=CloudflareAccess().begin(info());val second=CloudflareAccess().begin(info())

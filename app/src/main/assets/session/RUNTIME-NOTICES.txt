@@ -58,7 +58,7 @@ androidx.tracing:tracing:1.0.0 — The Apache Software License, Version 2.0
 androidx.versionedparcelable:versionedparcelable:1.1.1 — The Apache Software License, Version 2.0
 androidx.webkit:webkit:1.14.0 — The Apache Software License, Version 2.0
 com.google.guava:listenablefuture:1.0 — The Apache Software License, Version 2.0
-com.squareup.okhttp3:okhttp:4.12.0 — The Apache Software License, Version 2.0
+com.squareup.okhttp3:okhttp:4.12.1 — The Apache Software License, Version 2.0
 com.squareup.okio:okio-jvm:3.6.0 — The Apache Software License, Version 2.0
 org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10 — The Apache License, Version 2.0
 org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10 — The Apache License, Version 2.0
@@ -253,7 +253,7 @@ Bundled license/notice files preserved from resolved JAR/AAR artifacts:
 
 
 
---- com.squareup.okhttp3:okhttp:4.12.0 / okhttp3/internal/publicsuffix/NOTICE ---
+--- com.squareup.okhttp3:okhttp:4.12.1 / okhttp3/internal/publicsuffix/NOTICE ---
 Note that publicsuffixes.gz is compiled from The Public Suffix List:
 https://publicsuffix.org/list/public_suffix_list.dat
 

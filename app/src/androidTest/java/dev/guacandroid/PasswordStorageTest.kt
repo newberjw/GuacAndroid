@@ -32,13 +32,13 @@ class PasswordStorageTest {
             assertTrue(store.save(profile,password,store.revision(profile)))
             KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry(store.alias(profile))}
             try {store.load(profile);fail("Missing key must not silently supply credentials")}catch(_:PasswordUnavailable){}
-            assertFalse(store.contains(profile))
+            assertTrue(store.contains(profile));assertFalse(store.automaticAllowed(profile))
             assertTrue(store.save(profile,password,store.revision(profile)))
             val entry=prefs.all.entries.first{JSONObject(it.value.toString()).optString("scope")==JSONObject(second).getString("scope")}
             val tampered=JSONObject(entry.value.toString()).put("data","AAAAAAAAAAAAAAAAAAAAAA==")
             prefs.edit().putString(entry.key,tampered.toString()).commit()
             try {store.load(profile);fail("Tampered GCM ciphertext must fail")}catch(_:PasswordUnavailable){}
-            assertFalse(store.contains(profile))
+            assertTrue(store.contains(profile));assertFalse(store.automaticAllowed(profile))
         } finally {store.remove(profile)}
     }
 }

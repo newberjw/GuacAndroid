@@ -796,7 +796,7 @@
     "licenseEvidence": "Parent POM com.google.guava:guava-parent:26.0-android"
   },
   {
-    "coordinate": "com.squareup.okhttp3:okhttp:4.12.0",
+    "coordinate": "com.squareup.okhttp3:okhttp:4.12.1",
     "licenses": [
       {
         "name": "The Apache Software License, Version 2.0",
@@ -805,8 +805,8 @@
     ],
     "artifacts": [
       {
-        "name": "okhttp-4.12.0.jar",
-        "sha256": "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0"
+        "name": "okhttp-4.12.1.jar",
+        "sha256": "86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0"
       }
     ]
   },

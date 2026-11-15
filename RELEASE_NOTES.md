@@ -1,8 +1,11 @@
-# GuacAndroid v1.0.3 — draft, not published
+# GuacAndroid 1.0.4
 
-- Fixed VNC connections that stalled after the remote password prompt: input and live resize now wait for a usable desktop frame.
-- Fixed a trackpad coordinate failure that could prevent pointer movement after the desktop appeared.
-- Closed tunnels now dismiss their password prompt and report a clear failure instead of leaving a misleading loading screen.
-- Preserved background connections, smooth scrolling, Scroll speed, encrypted saved account passwords, profiles and settings.
+Local security candidate, version code 17.
 
-Install over the existing normal app without uninstalling. Package and original signing certificate are unchanged; versionCode increases to 16. Remote VNC passwords are not stored. Phone acceptance and approval are required before publication. See docs/MAINTENANCE-1.0.3.md for validation and remaining limitations.
+- Remembered Cloudflare access now belongs to a single profile and server path. Users with ambiguous older grants may need one fresh browser sign-in.
+- Saved Guacamole passwords survive a failed Keystore read. Automatic attempts pause until the credential can be updated.
+- Server and gateway responses have a JSON nesting limit. Access authorization checks the destination on the outgoing request.
+- The client uses OkHttp 4.12.1 with the maintainer's certificate blocklist.
+- Outgoing clipboard text now reaches stock servers that acknowledge the stream after receiving its first data.
+
+The update retains the existing package, profile format and password key aliases. Phone verification and a signing-policy decision remain pending.

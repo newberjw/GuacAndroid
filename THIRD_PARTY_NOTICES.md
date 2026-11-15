@@ -6,7 +6,7 @@ The complete **64 resolved runtime coordinates**, artifact checksums and POM lic
 
 - AndroidX/Compose/Material: Android Open Source Project, Apache-2.0.
 - Kotlin 2.2.10, coroutines 1.10.2, serialization 1.7.3, annotations 23.0.0: JetBrains and contributors, Apache-2.0 (resolved jdk7/jdk8 compatibility modules remain 1.9.10).
-- OkHttp 4.12.0 / Okio 3.6.0: Square, Apache-2.0.
+- OkHttp 4.12.1 / Okio 3.6.0: Square, Apache-2.0.
 - JSpecify 1.0.0 and Guava ListenableFuture 1.0: Apache-2.0.
 - TweetNaCl Java 1.1.3: [MIT notice](third_party/TWEETNACL-LICENSE.txt).
 - Cloudflare's 2026.9.3 cloudflared transfer protocol was a source reference: [Apache license](third_party/CLOUDFLARED-LICENSE.txt). No cloudflared binary is included or required.

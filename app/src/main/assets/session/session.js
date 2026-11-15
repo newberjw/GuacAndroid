@@ -351,7 +351,6 @@
     window.addEventListener('blur',()=>setupInput(false));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
     const tap=key=>keys.tap(key);
-    let clipboardTimer = null;
     client.onclipboard = (stream, mimetype) => {
         if (mimetype.split(';')[0] !== 'text/plain') { stream.sendAck('Plain text only', 0x100); return; }
         let text = '', overflow = false;
@@ -365,19 +364,15 @@
     };
     function sendClipboard(text) {
         if(!inputReady()) return;
-        clearTimeout(clipboardTimer);
         const stream = client.createClipboardStream('text/plain');
         const writer = new Guacamole.StringWriter(stream);
-        let sent = false, failed = false;
         writer.onack = status => {
-            if(status.isError()) { failed=true; clearTimeout(clipboardTimer); post('clipboardStatus',{message:`Remote clipboard rejected (status ${status.code}).`}); }
-            else if(!sent && !failed) {
-                sent=true; writer.sendText(text); writer.sendEnd(); clearTimeout(clipboardTimer);
-                post('clipboardStatus',{message:'Text sent over the Guacamole stream. Verify it by pasting on the remote; server policy may still suppress clipboard changes.'});
-            }
+            if(status.isError()) post('clipboardStatus',{message:`Remote clipboard rejected (status ${status.code}).`});
         };
-        post('clipboardStatus',{message:'Waiting for remote clipboard acceptance…'});
-        clipboardTimer=setTimeout(() => { if(!sent) post('clipboardStatus',{message:'No clipboard acknowledgement. This direction may be restricted or unavailable.'}); },5000);
+        // Stock guacd can wait for the first blob before acknowledging this stream.
+        writer.sendText(text);
+        writer.sendEnd();
+        post('clipboardStatus',{message:'Clipboard text submitted. Paste on the remote desktop to verify delivery.'});
     }
     window.command = command => {
         if((!foreground || !inputReady()) && ['key','modifier','keyDown','keyUp','text','cad','click','drag','scroll'].includes(command.type))return;
@@ -432,7 +427,7 @@
             case 'zoom': geometry.zoom(command.factor);paint();setupInput(false);break;
             case 'pan': geometry.pan(-command.x*geometry.vw*.4,-command.y*geometry.vh*.4);paint();break;
             case 'clipboard': sendClipboard(command.text.slice(0,65536)); break;
-            case 'disconnect': audio.close();release(); clearTimeout(clipboardTimer); clearTimeout(resizeTimer); clearTimeout(resizeCheck); required=[]; client.disconnect(); break;
+            case 'disconnect': audio.close();release(); clearTimeout(resizeTimer); clearTimeout(resizeCheck); required=[]; client.disconnect(); break;
         }
     };
     setupInput();

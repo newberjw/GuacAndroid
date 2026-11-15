@@ -73,7 +73,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var autoAttempted = false
     private var passwordStoreVersion by mutableIntStateOf(0)
     fun hasSavedPassword(profile:ServerProfile):Boolean { passwordStoreVersion; return passwords.contains(profile) }
-    init { if(selected!=null)checkGateway() }
+    init { accessStore.indexLegacy(profiles); if(selected!=null)checkGateway() }
 
     private fun passwordState() {
         passwordStoreVersion++
@@ -121,18 +121,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun save(profile: ServerProfile) {
         profiles.find{it.id==profile.id}?.let{old->
-            if(old.url!=profile.url)forgetCloudflare(old)
             if(old.url!=profile.url || old.username!=profile.username) {
+                if(!removeAccess(old)){message="Could not remove the old Cloudflare sign-in. Profile was not changed.";return}
                 if(runCatching{passwords.remove(old)}.isFailure){message="Could not remove the old saved password. Profile was not changed.";return}
             }
         }
         profiles = profiles.filterNot { it.id == profile.id } + profile
         store.write(profiles)
-        if(selected?.id==profile.id && selected!=profile){++generation;busy=false;automaticLogin=false;selected=profile;autoAttempted=true;passwordState()}
+        if(selected?.id==profile.id && selected!=profile){++generation;busy=false;automaticLogin=false;selected=profile;autoAttempted=true;passwordState();checkGateway()}
     }
-    fun delete(profile: ServerProfile) { if(runCatching{passwords.remove(profile)}.isFailure){message="Could not remove the saved password. Profile was not deleted.";return}; if(selected?.id==profile.id){++generation;selected=null;store.selectedId=null}; forgetCloudflare(profile); profiles = profiles.filterNot { it.id == profile.id }; store.write(profiles) }
+    private fun removeAccess(profile:ServerProfile):Boolean = runCatching{
+        accessStore.remove(profile.id,ServerAddress.parse(profile.url,BuildConfig.DEBUG))
+    }.getOrDefault(false)
+
+    fun delete(profile: ServerProfile) {
+        if(!removeAccess(profile) || runCatching{passwords.remove(profile)}.isFailure){
+            message="Could not remove saved sign-in information. Profile was not deleted.";return
+        }
+        if(selected?.id==profile.id){++generation;clearGateway();selected=null;store.selectedId=null}
+        profiles=profiles.filterNot { it.id==profile.id };store.write(profiles)
+    }
     fun forgetCloudflare(profile:ServerProfile) {
-        runCatching{accessStore.remove(ServerAddress.parse(profile.url,BuildConfig.DEBUG))}
+        if(!removeAccess(profile)){message="Could not confirm Cloudflare sign-in removal. Try again.";return}
+        if(selected?.id==profile.id && session==null)checkGateway()
         message="Remembered Cloudflare authorization removed for this server."
     }
     fun select(profile: ServerProfile) {
@@ -153,9 +164,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val server=ServerAddress.parse(profile.url,BuildConfig.DEBUG)
-                    if(forceBrowser)accessStore.remove(server)
+                    if(forceBrowser)accessStore.remove(profile.id,server)
                     val info=accessProvider.discover(server)
-                    val grant=info?.let{accessStore.load(it)}
+                    val grant=info?.let{accessStore.load(profile.id,it)}
                     info to grant
                 }
                 if(epoch == gateGeneration) {
@@ -186,7 +197,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if(gateState != "waiting" || gateJob?.isActive == true) return
         val attempt = accessAttempt ?: return
         val info=accessInfo ?: return
-        val storageRevision=accessStore.revision(info.server)
+        val profile=selected ?: return
+        val storageRevision=accessStore.revision(profile.id,info.server)
         val epoch = gateGeneration
         gateJob = viewModelScope.launch {
             try {
@@ -198,7 +210,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 }
                 if(epoch == gateGeneration) {
                     accessGrant = grant; gateState = "ready"
-                    val remembered=withContext(Dispatchers.IO){runCatching{accessStore.save(info.server,grant,storageRevision)}.isSuccess}
+                    val remembered=withContext(Dispatchers.IO){runCatching{accessStore.save(profile.id,info.server,grant,storageRevision)}.isSuccess}
                     if(epoch==gateGeneration){message=if(remembered)"" else "Cloudflare works for this run, but protected storage was unavailable. It will not be remembered."; tryAutomaticLogin()}
                 }
                 else grant.close()
@@ -208,7 +220,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun cancelCloudflare() {
-        accessInfo?.let{accessStore.remove(it.server)}
+        selected?.let{profile -> accessInfo?.let{accessStore.remove(profile.id,it.server)}}
         ++gateGeneration; accessAttempt?.close(); accessAttempt = null; gateJob?.cancel()
         gateState = if(accessInfo == null) "error" else "required"; message = "Cloudflare sign-in cancelled."
     }
@@ -256,7 +268,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     }
                     if(e is ApiFailure && e.kind=="ACCESS_GATEWAY") {
                         if(fromSaved)autoAttempted=false // Browser approval is a new explicit opportunity, not an automatic retry loop.
-                        accessStore.remove(ServerAddress.parse(profile.url,BuildConfig.DEBUG));accessGrant?.close();accessGrant=null;gateState="required"
+                        accessStore.remove(profile.id,ServerAddress.parse(profile.url,BuildConfig.DEBUG));accessGrant?.close();accessGrant=null;gateState="required"
                     }
                 }
             } finally { if (epoch == generation) {busy = false;automaticLogin=false} }
@@ -269,7 +281,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         live.close();remote=null;session=null;folders=emptyList();challenge=emptyList();busy=false
         recordNavigation("Authentication invalidated")
         if((error is ApiFailure && error.kind=="ACCESS_GATEWAY") || (error is AccessFailure && error.reauthenticate)) {
-            accessStore.remove(auth.server);clearGateway();gateState="required"
+            selected?.let{accessStore.remove(it.id,auth.server)};clearGateway();gateState="required"
             auth.access?.close()
             // Rediscover only application metadata; browser authentication stays user initiated.
             checkGateway()
@@ -323,7 +335,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun logout() {
         live.close()
         val auth = session
-        selected?.let {runCatching{accessStore.remove(ServerAddress.parse(it.url,BuildConfig.DEBUG))}}
+        selected?.let {runCatching{accessStore.remove(it.id,ServerAddress.parse(it.url,BuildConfig.DEBUG))}}
         clearGateway(closeGrant = auth == null)
         ++generation;autoAttempted=true;automaticLogin=false
         remote = null; session = null; folders = emptyList(); challenge = emptyList(); selected = null

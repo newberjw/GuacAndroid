@@ -21,8 +21,8 @@ class AccessInfo(val server: ServerAddress, val domain: String, val audience: St
 /** Only an application-scoped token is retained, never the organization's SSO token. */
 class AccessGrant(private val server: ServerAddress, token: String, private val expires: Long) : Closeable {
     @Volatile private var token: String? = token
-    fun authorize(builder: Request.Builder, url: HttpUrl): Request.Builder {
-        if (!inScope(server.url, url)) throw AccessFailure("Cloudflare authorization cannot be sent to a different server or deployment path.")
+    fun authorize(builder: Request.Builder): Request.Builder {
+        if (!inScope(server.url, builder.build().url)) throw AccessFailure("Cloudflare authorization cannot be sent to a different server or deployment path.")
         val current = token ?: throw AccessFailure("Cloudflare sign-in was cleared. Sign in again.",true)
         if (System.currentTimeMillis()/1000 >= expires - 5) throw AccessFailure("Cloudflare sign-in expired. Sign in again.",true)
         return builder.header("cf-access-token", current)
@@ -45,7 +45,7 @@ internal object AccessJwt {
         if (raw.length !in 16..65536) throw AccessFailure("Cloudflare returned an invalid signed response.")
         return raw.split('.').also { if(it.size != 3 || it.any { p -> !p.matches(Regex("[A-Za-z0-9_-]+")) }) throw AccessFailure("Cloudflare returned an invalid signed response.") }
     }
-    fun payload(raw: String) = JSONObject(String(Base64.getUrlDecoder().decode(parts(raw)[1]), Charsets.UTF_8))
+    fun payload(raw: String) = networkObject(String(Base64.getUrlDecoder().decode(parts(raw)[1]), Charsets.UTF_8))
     fun domain(value: String): String {
         val host = value.lowercase()
         if (!host.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.cloudflareaccess\\.com")))
@@ -55,7 +55,7 @@ internal object AccessJwt {
     fun verify(raw: String, jwks: JSONObject): JSONObject {
         try {
             val p = parts(raw)
-            val header = JSONObject(String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8))
+            val header = networkObject(String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8))
             require(header.getString("alg") == "RS256" && !header.has("crit") && !header.has("b64"))
             val kid = header.getString("kid"); require(kid.length in 1..256)
             val keys = jwks.getJSONArray("keys"); require(keys.length() in 1..32)
@@ -120,7 +120,7 @@ class CloudflareAccess {
     internal fun fetchKeys(domain: String): JSONObject = http.newCall(Request.Builder()
         .url("https://${AccessJwt.domain(domain)}/cdn-cgi/access/certs").build()).execute().use {
         if(it.code != 200) throw AccessFailure("Cloudflare signing keys could not be retrieved.")
-        JSONObject(readLimited(it, 1024*1024))
+        networkObject(readLimited(it, 1024*1024))
     }
     fun begin(info: AccessInfo) = AccessAttempt(this, info)
     companion object {
@@ -158,7 +158,7 @@ class AccessAttempt(private val provider: CloudflareAccess, private val info: Ac
                         val encrypted = Base64.getDecoder().decode(CloudflareAccess.readLimited(response, 256*1024).trim())
                         val sender = Base64.getUrlDecoder().decode(response.header("service-public-key") ?: "")
                         val decoded = decrypt(encrypted, sender, pair.secretKey)
-                        val json = try { JSONObject(String(decoded, Charsets.UTF_8)) } finally { decoded.fill(0) }
+                        val json = try { networkObject(String(decoded, Charsets.UTF_8)) } finally { decoded.fill(0) }
                         val token = json.getString("app_token") // Ignore org_token: never store or use organization-wide authorization.
                         phase = "verifying the application token"
                         val refreshed = AccessInfo(info.server, info.domain, info.audience, provider.fetchKeys(info.domain))

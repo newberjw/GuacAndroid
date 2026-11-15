@@ -89,12 +89,12 @@ class GuacamoleApi(val http: OkHttpClient = defaultHttp()) {
         val body = FormBody.Builder().add("username", username).add("password", password).build()
         val url = server.endpoint("api", "tokens")
         val builder = Request.Builder().url(url).post(body)
-        access?.authorize(builder, url)
+        access?.authorize(builder)
         val auth = GuacamoleJson.login(server, request(builder.build()))
         return LoginSession(auth.server, auth.token, auth.username, auth.sources, access)
     }
     fun authorize(session: LoginSession, builder: Request.Builder): Request.Builder {
-        session.access?.authorize(builder, builder.build().url)
+        session.access?.authorize(builder)
         return builder
     }
     fun tree(session: LoginSession, source: String): ConnectionFolder {
@@ -155,7 +155,7 @@ class GuacamoleApi(val http: OkHttpClient = defaultHttp()) {
                 if (source.buffer.size > 4L * 1024 * 1024) throw ApiFailure("Server response is too large.")
                 source.readUtf8()
             }
-            val json = try { JSONObject(text) } catch (_: Exception) { throw ApiFailure("The server returned malformed JSON.", response.code) }
+            val json = try { networkObject(text) } catch (_: Exception) { throw ApiFailure("The server returned malformed or excessively nested JSON.", response.code) }
             if (!response.isSuccessful) throw GuacamoleJson.failure(response.code, json)
             return json
         }

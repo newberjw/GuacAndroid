@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4 — local security candidate
+
+- Bind remembered Cloudflare authorization to the individual server profile and deployment. Profiles that shared an ambiguous old record require a fresh browser sign-in.
+- Preserve encrypted passwords after a Keystore read failure and pause automatic use until credentials can be updated.
+- Limit nesting in server and gateway JSON before parsing. Validate the actual request destination before adding an Access token.
+- Update OkHttp to 4.12.1 for its compromised-certificate blocklist.
+- Submit and close outgoing text clipboard streams even when a stock server waits for data before acknowledging them.
+
 ## 1.0.3 — prepared, unpublished
 
 - Recover safely from zero-duration trackpad movement that could corrupt the retained pointer and pin subsequent input to the upper-left. Preserve scrolling, right-click and pinch gestures.

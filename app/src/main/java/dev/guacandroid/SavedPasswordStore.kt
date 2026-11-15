@@ -38,12 +38,13 @@ class SavedPasswordStore(context: Context) {
     @Synchronized fun pauseAutomatic(profile: ServerProfile) {
         record(profile)?.let { check(prefs.edit().putString(id(profile), it.put("automatic", false).toString()).commit()) }
     }
-    private fun key(profile: ServerProfile, create: Boolean): SecretKey {
+    private fun key(profile: ServerProfile, create: Boolean, alternate: Boolean, replace: Boolean = false): SecretKey {
+        val name = alias(profile) + if (alternate) ".alternate" else ""
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias(profile), null) as? SecretKey)?.let { return it }
+        if (!replace) (store.getKey(name, null) as? SecretKey)?.let { return it }
         check(create) { "Protected password key unavailable" }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(alias(profile), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            init(KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256).setRandomizedEncryptionRequired(true).build())
         }.generateKey()
@@ -54,12 +55,19 @@ class SavedPasswordStore(context: Context) {
         require(password.isNotEmpty() && password.length <= 65536)
         val clear = password.toByteArray(Charsets.UTF_8)
         try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.ENCRYPT_MODE, key(profile, true)); updateAAD(scope(profile))
+            var alternate = record(profile)?.optBoolean("alternate", false) == true
+            fun encryptor(replace: Boolean = false) = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key(profile, true, alternate, replace)); updateAAD(scope(profile))
+            }
+            val cipher = try { encryptor() } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
+                // Only an explicit/authenticated save can replace this credential. Keep the
+                // previous record and alias intact until the new encryption and commit succeed.
+                alternate = !alternate
+                encryptor(replace = true)
             }
             val encrypted = cipher.doFinal(clear)
             val value = JSONObject().put("v", 1).put("scope", hash(String(scope(profile), Charsets.UTF_8)))
-                .put("automatic", true).put("iv", Base64.getEncoder().encodeToString(cipher.iv))
+                .put("automatic", true).put("alternate", alternate).put("iv", Base64.getEncoder().encodeToString(cipher.iv))
                 .put("data", Base64.getEncoder().encodeToString(encrypted))
             check(prefs.edit().putString(id(profile), value.toString()).commit()) { "Protected storage unavailable" }
             return true
@@ -71,16 +79,16 @@ class SavedPasswordStore(context: Context) {
             val iv = Base64.getDecoder().decode(value.getString("iv")); require(iv.size == 12)
             val encrypted = Base64.getDecoder().decode(value.getString("data")); require(encrypted.size <= 262160)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, key(profile, false), GCMParameterSpec(128, iv)); updateAAD(scope(profile))
+                init(Cipher.DECRYPT_MODE, key(profile, false, value.optBoolean("alternate", false)), GCMParameterSpec(128, iv)); updateAAD(scope(profile))
             }
             val clear = cipher.doFinal(encrypted)
             return try { Charsets.UTF_8.decode(java.nio.ByteBuffer.wrap(clear)).let { chars ->
                 CharArray(chars.remaining()).also { chars.get(it); if(chars.hasArray()) chars.array().fill('\u0000') }
             } } finally { clear.fill(0) }
         } catch (_: Exception) {
-            remove(profile)
-            // Isolated per-profile alias: an invalidated key cannot damage other saved accounts.
-            runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias(profile)) } }
+            // Decryption failure can be temporary. Keep both the key and the authenticated
+            // record for recovery or explicit replacement, and stop unattended login attempts.
+            pauseAutomatic(profile)
             throw PasswordUnavailable()
         }
     }

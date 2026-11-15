@@ -70,7 +70,11 @@ class BackgroundSessionTest {
             ui{model.live.reconnect()};ready();assertEquals(beforeDrop+1,state().getInt("opens"));assertEquals(1,state().getInt("active"))
             notes+="PASS controlled socket loss: no retry loop; explicit reconnect opens exactly one new tunnel"
             device.findObject(By.desc("Session controls")).click();SystemClock.sleep(300);device.findObject(By.text("Session")).click();SystemClock.sleep(300)
-            val exit=device.findObject(By.text("Disconnect and exit"));assertNotNull(exit);exit.click();SystemClock.sleep(300);device.findObject(By.text("Disconnect")).click()
+            // This control may sit below the fold on a denser emulator configuration.
+            val exitLabel=By.text("Disconnect and exit")
+            if(!device.hasObject(exitLabel))device.findObject(By.scrollable(true))?.scrollUntil(
+                androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Until.hasObject(exitLabel))
+            val exit=device.findObject(exitLabel);assertNotNull(exit);exit.click();SystemClock.sleep(300);device.findObject(By.text("Disconnect")).click()
             await("Explicit exit left a tunnel"){model.remote==null&&state().getInt("active")==0&&!model.live.serviceWanted}
             notes+="PASS explicit Disconnect and exit"
             File(folder,"background-results.txt").writeText(notes.joinToString("\n"))

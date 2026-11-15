@@ -32,7 +32,7 @@ class UpgradePathTest {
                 prefs.edit().putString("profiles",kept.toString()).commit();displays.edit().remove(id).commit()
             }
             "seed" -> {
-                assertEquals("1.0.2",context.packageManager.getPackageInfo(context.packageName,0).versionName)
+                assertEquals("1.0.3",context.packageManager.getPackageInfo(context.packageName,0).versionName)
                 check(!file.exists()){ "An earlier upgrade check needs restoration first" }
                 val original=snapshot()
                 // Persist rollback before any preference mutation, using the target process UID.
@@ -47,7 +47,7 @@ class UpgradePathTest {
                 file.writeText(JSONObject().put("original",original).put("expected",snapshot()).toString())
             }
             "verify" -> {
-                assertEquals("1.0.3",context.packageManager.getPackageInfo(context.packageName,0).versionName)
+                assertEquals("1.0.4",context.packageManager.getPackageInfo(context.packageName,0).versionName)
                 val expected=JSONObject(file.readText()).getJSONObject("expected")
                 val actual=snapshot()
                 for(name in stores)assertEquals("Existing $name changed across update",expected.getJSONObject(name).toString(),actual.getJSONObject(name).toString())

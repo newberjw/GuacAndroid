@@ -29,7 +29,7 @@ try {
     if(!$SkipInstall){foreach($path in @('app/build/outputs/apk/releaseCheck/app-releaseCheck.apk','app/build/outputs/apk/androidTest/releaseCheck/app-releaseCheck-androidTest.apk')){
         $file=Join-Path $PSScriptRoot $path
         if(!(Test-Path -LiteralPath $file)){throw "Build releaseCheck first. Missing $path"}
-        Device @('install','-r',$file) | Out-Null
+        Device @('install','--no-incremental','--no-streaming','-r',$file) | Out-Null
     }}
     if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 37){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.ACCESS_LOCAL_NETWORK') | Out-Null}
     if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 33){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.POST_NOTIFICATIONS') | Out-Null}

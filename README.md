@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Maintenance status.** Version 1.0.4 is a local security candidate. See the [changelog](CHANGELOG.md) for credential-storage and network changes.
+**Maintenance status.** Version 1.0.5 is a local, unpublished phone-feedback candidate. See the [changelog](CHANGELOG.md) and [validation and phone checklist](docs/PHONE-FEEDBACK-1.0.5.md).
 
 ## Install
 
@@ -30,16 +30,16 @@ Disconnect closes the remote tunnel and returns to authenticated Connections. Lo
 
 - **Trackpad:** one finger moves the pointer; tap/double-tap click. Move two fingers together to scroll, tap with two fingers to right-click, or pinch/spread to zoom. Lift both fingers before changing a gesture's action. Pointer speed is adjustable. Scroll speed sits immediately below it (0.25–3×, default 1×), and controls two-finger scrolling independently. Wheel output is accumulated and paced, with a brief bounded coast after a fast swipe; remote scrolling still uses discrete wheel events.
 - **Direct Touch:** point at the visible desktop; long-press for right-click. **Pan:** move the view without remote clicks; pinch to zoom.
-- **Keys:** show Android's keyboard, toggle Ctrl/Alt/Shift/Super, send special keys or release all held keys. The current UI uses sticky modifiers. Safety transitions release input.
+- **Keys:** show Android's keyboard, tap a modifier for an ordinary press/release, hold to latch, or tap a held modifier to unlatch. Arrows use a directional cluster. Key recovery remains available. Keyboard resizing preserves the last clicked viewing target; manual pan/zoom overrides this aid. It does not detect remote text fields or track a caret.
 - **Display:** Fit Screen shows the whole desktop; Fill Height permits horizontal pan; Actual Size maps one remote pixel to one physical phone pixel. Local zoom does not change remote resolution. Manual sizes and optional auto-resize require remote/server resize support.
-- **Session:** resolution, zoom, transport, audio status, safe diagnostics, explicit reconnect and disconnect.
-- **Clip:** explicitly send plain text or copy text received from the remote. Server clipboard restrictions apply; the app never monitors the Android clipboard.
+- **Session:** resolution, zoom, transport, audio counters/status, safe diagnostics, explicit reconnect/disconnect, and stock file transfers through Android document pickers when offered by the connection.
+- **Clip:** explicitly paste Android plain text into the focused remote application after stream submission, using Ctrl+V, Ctrl+Shift+V, or Shift+Insert. Copy only the latest text actually received from the remote. Held keys block pasting; the app never clicks a remote target or sends Enter for you. Server restrictions apply, and the Android clipboard is never monitored.
 
 ## Compatibility and limits
 
 The official Apache Guacamole 1.6.0 JavaScript renderer is bundled locally. APIs follow tagged 1.6.0 source. Prior development testing demonstrated username/password, Cloudflare gateway sign-in, WebSocket and RDP against one existing deployment; the release preparation's automated remote tests use a synthetic protocol fixture. An unmodified stock-server matrix has not been established. Do not interpret screenshots as server-compatibility proof.
 
-Only WebSocket tunneling is implemented; there is no HTTP tunnel fallback. Public builds require HTTPS/WSS with normal certificate validation. HTTP is limited to the emulator host in debug builds. Guacamole's own SAML/OIDC/MFA challenge submission, arbitrary identity gateways, custom/FedRAMP Cloudflare domains, file transfer, microphone, drive/printer redirection and administration are not implemented. Cloudflare policies can reject the provider-specific browser transfer.
+Only WebSocket tunneling is implemented; there is no HTTP tunnel fallback. Public builds require HTTPS/WSS with normal certificate validation. HTTP is limited to the emulator host in debug builds. Guacamole's own SAML/OIDC/MFA challenge submission, arbitrary identity gateways, custom/FedRAMP Cloudflare domains, microphone capture, printer redirection and administration are not implemented. File transfer requires stock server-offered streams or filesystems; the client does not enable drive redirection or change server settings. Cloudflare policies can reject the provider-specific browser transfer.
 
 Remote audio uses Apache's PCM player when a server supplies it. A synthetic stream was verified; live RDP audio was not established and remains a limitation. Automatic desktop resize depends on server connection settings. Home, app switching and Activity replacement retain the same in-memory renderer and tunnel with a user-visible foreground session service. Allow notifications to expose Return and Disconnect. Disconnect, Disconnect and exit, or notification Disconnect stops it. No connection restarts automatically after process death. Android/OEM termination, force-stop, deep sleep/Doze, network changes or server timeout can still end a session; explicit reconnect may open a new remote session. Physical-phone rendering/insets and touch feel require final owner verification; emulator success does not prove every GPU/device combination works.
 

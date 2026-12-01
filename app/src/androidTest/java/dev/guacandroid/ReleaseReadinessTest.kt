@@ -21,7 +21,7 @@ class ReleaseReadinessTest {
     private lateinit var model:AppModel
     private val output get()=File(context.getExternalFilesDir(null),"public-screenshots").apply{mkdirs()}
     private fun waitFor(message:String,check:()->Boolean){val end=SystemClock.elapsedRealtime()+12000;while(SystemClock.elapsedRealtime()<end){if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache();if(runCatching(check).getOrDefault(false))return;SystemClock.sleep(120)};device.takeScreenshot(File(output,"failure.png"));fail(message)}
-    private fun fields():List<UiObject2>{waitFor("Profile editor fields"){device.findObjects(By.clazz("android.widget.EditText")).size==3};return device.findObjects(By.clazz("android.widget.EditText"))}
+    private fun fields():List<UiObject2>{waitFor("Profile editor fields"){device.findObjects(By.clazz("android.widget.EditText")).size==2};return device.findObjects(By.clazz("android.widget.EditText"))}
     private fun tap(text:String){
         for(i in 0..7){
             if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()
@@ -44,12 +44,12 @@ class ReleaseReadinessTest {
         try {
             scenario.onActivity{a->model=a.model;model.logout();model.profiles.toList().forEach{model.delete(it)};model.save(ServerProfile("public-demo","Example Server","https://guacamole.example.com/","example-user"))}
             waitFor("Profile missing"){device.hasObject(By.text("Example Server"))};screenshot("01-server-profiles")
-            tap("Edit");val fields=fields();assertEquals(3,fields.size)
-            fields[0].text="Example Server Edited";tap("Save server");assertTrue(device.hasObject(By.text("Example Server Edited")))
+            tap("Edit");val fields=fields();assertEquals(2,fields.size)
+            fields[0].text="Example Server Edited";tap("Save server");assertTrue(device.hasObject(By.text("Example Server Edited")));assertEquals("example-user",model.profiles.single{it.id=="public-demo"}.username)
             tap("Delete");assertTrue(device.hasObject(By.text("No servers yet. Add a base URL to get started.")))
             tap("Add server");val newFields=fields();newFields[0].text="Example Server";newFields[1].text="http://guacamole.example.com/";tap("Save server")
             assertTrue(device.hasObject(By.textContains("HTTPS is required")));assertFalse(device.hasObject(By.textContains("debug build")))
-            newFields[1].text="https://guacamole.example.com/";newFields[2].text="example-user";tap("Save server")
+            newFields[1].text="https://guacamole.example.com/";tap("Save server")
             tap("About GuacAndroid · ${BuildConfig.VERSION_NAME}");assertTrue(device.hasObject(By.text("GuacAndroid ${BuildConfig.VERSION_NAME}")));screenshot("02-about")
             tap("Third-party notices");assertTrue(device.hasObject(By.textContains("GuacAndroid third-party notices")));tap("Back");tap("Close")
             // A fresh Activity reads the saved profile from disk; it does not use a saved password.

@@ -47,13 +47,13 @@ import androidx.compose.ui.unit.dp
                 Card(Modifier.fillMaxWidth()) {Column(Modifier.padding(18.dp)) {
                     Text(profile.name,style=MaterialTheme.typography.titleLarge)
                     Text(profile.url,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Button(onClick={model.select(profile)}){Text("Connect")}
-                        TextButton(onClick={edit=profile;editing=true}){Text("Edit")}
-                        TextButton(onClick={model.delete(profile)}){Text("Delete")}
+                    Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Button(onClick={model.select(profile)},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(8.dp)){Text("Connect")}
+                        OutlinedButton(onClick={edit=profile;editing=true},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(8.dp)){Text("Edit")}
+                        OutlinedButton(onClick={model.delete(profile)},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(8.dp)){Text("Delete")}
                     }
-                    if(model.hasSavedPassword(profile))TextButton(onClick={model.forgetPassword(profile)}){Text("Forget saved password")}
-                    if(profile.url.startsWith("https://"))TextButton(onClick={model.forgetCloudflare(profile)}){Text("Forget Cloudflare sign-in")}
+                    if(model.hasSavedPassword(profile))TextButton(onClick={model.forgetPassword(profile)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Forget saved password")}
+                    if(profile.url.startsWith("https://"))TextButton(onClick={model.forgetCloudflare(profile)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Forget Cloudflare sign-in")}
                 }}
             }
             if(model.profiles.isEmpty())item {Text("No servers yet. Add a base URL to get started.",modifier=Modifier.padding(vertical=24.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -69,15 +69,14 @@ import androidx.compose.ui.unit.dp
 @Composable private fun ProfileEditor(profile: ServerProfile?, onCancel: ()->Unit, onSave:(ServerProfile)->Unit) {
     var name by remember {mutableStateOf(profile?.name.orEmpty())}
     var url by remember {mutableStateOf(profile?.url.orEmpty())}
-    var username by remember {mutableStateOf(profile?.username.orEmpty())}
+    val username=profile?.username.orEmpty()
     var error by remember {mutableStateOf("")}
     BackHandler {onCancel()}
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         Text(if(profile==null)"Add server" else "Edit server",style=MaterialTheme.typography.headlineMedium)
         OutlinedTextField(name,{name=it},label={Text("Display name")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(url,{url=it},label={Text("Guacamole base URL")},placeholder={Text("https://desktop.example.com/guacamole/")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(url,{url=it},label={Text("Guacamole base URL")},placeholder={Text("https://example.com/guacamole/")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),modifier=Modifier.fillMaxWidth())
         Text("Use the server's base URL, including any port and deployment path.",style=MaterialTheme.typography.bodySmall)
-        OutlinedTextField(username,{username=it},label={Text("Remembered username (optional)")},singleLine=true,modifier=Modifier.fillMaxWidth())
         Text("Guacamole passwords can optionally be saved with device encryption on the sign-in screen. Tokens stay in memory. Cloudflare authorization is encrypted until expiry or sign-out.",color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(BuildConfig.DEBUG)Text("Emulator testing: HTTP is permitted only for 10.0.2.2. Release builds require HTTPS.",style=MaterialTheme.typography.bodySmall)
         if(error.isNotEmpty())Message(error)
@@ -85,7 +84,7 @@ import androidx.compose.ui.unit.dp
             Button(onClick={try {
                 require(name.isNotBlank()) {"Give this server a display name."}
                 val normalized=ServerAddress.parse(url,BuildConfig.DEBUG).toString()
-                onSave(ServerProfile(profile?.id?:java.util.UUID.randomUUID().toString(),name.trim(),normalized,username.trim()))
+                onSave(ServerProfile(profile?.id?:java.util.UUID.randomUUID().toString(),name.trim(),normalized,username))
             } catch(e:IllegalArgumentException){error=e.message?:"Invalid server URL."}
               catch(_:Exception){error="Enter a valid server base URL."}}){Text("Save server")}
             TextButton(onClick=onCancel){Text("Cancel")}

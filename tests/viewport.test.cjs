@@ -78,3 +78,24 @@ test('relative pointer speed changes deltas once at every viewing scale and clam
         const p=v.relative({x:1900,y:5},2000*scale,-20*scale,4);assert.equal(p.x,1919);assert.equal(p.y,0);
     }
 });
+
+test('typing anchor survives keyboard and rotation at custom scale, but manual pan opts out',()=>{
+ const v=new View();v.resize(1920,1080,411,840,3);v.zoom(5);v.pan(0,1e4);
+ const point={x:960,y:40};v.typing(point);const scale=v.scale;
+ for(const [w,h] of [[411,350],[840,320],[411,840]]) {
+  v.resize(1920,1080,w,h,3);close(v.scale,scale);
+  assert.ok(v.x+point.x*v.scale>=0&&v.x+point.x*v.scale<=w);
+  assert.ok(v.y+point.y*v.scale>=0&&v.y+point.y*v.scale<=h);
+ }
+ v.pan(0,-100);assert.equal(v.typingTarget,null);
+ for(const mode of ['fit','fill','actual']) {v.view(mode);assert.equal(v.mode,mode);}
+});
+test('modifier taps are ordinary pairs; latch, unlatch and physical overlap never duplicate releases',()=>{
+ const events=[],k=new Keys((d,v)=>events.push([d,v]),()=>{});
+ k.modifierTap(0xFFE3);assert.deepEqual(events,[[1,0xFFE3],[0,0xFFE3]]);
+ events.length=0;k.toggle(0xFFE3);k.down(0xFFE3);k.tap(0xFFE3);k.modifierTap(0xFFE3);
+ assert.deepEqual(events,[[1,0xFFE3]]);k.up(0xFFE3);assert.deepEqual(events.at(-1),[0,0xFFE3]);
+ k.toggle(0xFFE3);assert.equal(k.shortcut([0xFFE1,0xFF63]),false);k.release();
+ assert.equal(k.shortcut([0xFFE3,0xFFE1,0x76]),true);assert.deepEqual(events.slice(-6),[[1,0xFFE3],[1,0xFFE1],[1,0x76],[0,0x76],[0,0xFFE1],[0,0xFFE3]]);
+ k.release();assert.equal(k.physical.size,0);
+});

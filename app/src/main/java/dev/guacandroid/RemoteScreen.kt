@@ -51,8 +51,8 @@ import kotlin.math.roundToInt
     var drag by remember(attempt){mutableStateOf(false)}
     var geometry by remember(attempt){mutableStateOf("Waiting for desktop dimensions…")}
     var viewMode by remember(attempt){mutableStateOf("fit")}
-    var received by remember(attempt){mutableStateOf("")}
-    var clipStatus by remember(attempt){mutableStateOf("Remote clipboard text will appear here when sent by the server.")}
+    var received by remember(attempt){mutableStateOf<String?>(null)}
+    var clipStatus by remember(attempt){mutableStateOf("No clipboard text received from the remote session yet.")}
     var disconnect by remember{mutableStateOf(false)}
     var exitAfterDisconnect by remember{mutableStateOf(false)}
     var cad by remember{mutableStateOf(false)}
@@ -66,6 +66,10 @@ import kotlin.math.roundToInt
     var audioEnabled by remember{mutableStateOf(preferences.getBoolean("remote-audio",true))}
     var audioStatus by remember(attempt){mutableStateOf("Waiting for a remote audio stream") }
     val controller=remember(connection,attempt){model.live.acquire(auth,connection,desktop)}
+    // Keep picker callbacks registered even when controls close or an Activity rotates.
+    var saveFileId by androidx.compose.runtime.saveable.rememberSaveable(connection,attempt){mutableIntStateOf(0)}
+    val saveDocument=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")){controller.files.save(it,saveFileId)}
+    val openDocument=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){controller.files.upload(it)}
     val notificationPermission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ }
     LaunchedEffect(controller){
         if(android.os.Build.VERSION.SDK_INT>=33 && !preferences.getBoolean("notification-requested",false)) {
@@ -85,7 +89,17 @@ import kotlin.math.roundToInt
                 if(next in setOf("error","disconnected"))requiredFields=emptyList()
                 if(next=="error" && j.optInt("code") in setOf(0x301,0x303))model.checkSession(auth)
             }
-            "audio"->audioStatus=when(j.optString("state")){"receiving"->"Receiving remote audio";"muted"->"Remote audio muted";"unavailable"->"Audio unavailable in this WebView";"blocked"->"Audio playback could not start";else->"Waiting for a remote audio stream"}
+            "audio"->audioStatus=when(j.optString("state")) {
+                "receiving"->"Audio data received; playback scheduled. Check Android media volume and output device if silent."
+                "muted"->"Remote audio muted (or app in background)."
+                "unavailable"->"Web Audio unavailable in this WebView."
+                "suspended"->"Audio context suspended. Toggle Remote Audio to retry playback."
+                "unsupported"->"Server offered an unsupported audio format."
+                "offered"->"Audio stream offered; no audio data received yet."
+                "failed"->"Audio playback failed in this WebView."
+                "closed"->"Audio session closed."
+                else->"No remote audio stream offered yet. Play a sound on the remote system to test."
+            }+"\nStreams: ${j.optLong("offered")} · chunks: ${j.optLong("chunks")} · bytes: ${j.optLong("bytes")}"
             "authCheck"->model.checkSession(auth)
             "geometry"->{geometry="${j.optInt("width")} × ${j.optInt("height")} · ${(j.optDouble("scale")*100).roundToInt()}%";viewMode=j.optString("view","fit")}
             "modifiers"->{val a=j.getJSONArray("held");modifiers=(0 until a.length()).map{a.getInt(it)}.toSet()}
@@ -194,12 +208,18 @@ import kotlin.math.roundToInt
                             "Keys"->{
                                 Action("Show Keyboard",enabled){controls=false;controller.keyboard()}
                                 Text("Held Modifiers",style=MaterialTheme.typography.titleSmall)
-                                Text("Tap a modifier to hold it; tap again to release it. Combinations stay active until released.",style=MaterialTheme.typography.bodySmall)
+                                Text("Tap sends a press and release. Hold to latch; tap a held modifier to release it.",style=MaterialTheme.typography.bodySmall)
                                 val modifierKeys=listOf("Ctrl" to 0xFFE3,"Alt" to 0xFFE9,"Shift" to 0xFFE1,"Super" to 0xFFEB)
-                                Controls(columns=4) {modifierKeys.forEach{(name,key)->Action(name,enabled,key in modifiers){cmd("modifier","key",key)}}}
+                                Controls(columns=4) {modifierKeys.forEach{(name,key)->ModifierAction(name,enabled,key in modifiers,{cmd("modifierTap","key",key)},{cmd("modifier","key",key)})}}
                                 Text(if(modifiers.isEmpty())"No modifiers held" else "Held: "+modifierKeys.filter{it.second in modifiers}.joinToString(" + "){it.first},style=MaterialTheme.typography.bodySmall)
-                                Controls(columns=4) {listOf("Tab" to 0xFF09,"Esc" to 0xFF1B,"←" to 0xFF51,"↑" to 0xFF52,"↓" to 0xFF54,"→" to 0xFF53,"Enter" to 0xFF0D,"⌫" to 0xFF08).forEach{(name,key)->Action(name,enabled){cmd("key","key",key)}}}
-                                Controls(columns=2) {Action("Ctrl+Alt+Delete",enabled){cad=true};Action("Release All Keys",enabled){controller.release()}}
+                                Controls(columns=4) {listOf("Tab" to 0xFF09,"Esc" to 0xFF1B,"Enter" to 0xFF0D,"⌫" to 0xFF08).forEach{(name,key)->Action(name,enabled){cmd("key","key",key)}}}
+                                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    Action("↑",enabled,modifier=Modifier.width(72.dp)){cmd("key","key",0xFF52)}
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("←" to 0xFF51,"↓" to 0xFF54,"→" to 0xFF53).forEach{(name,key)->Action(name,enabled,modifier=Modifier.width(72.dp)){cmd("key","key",key)}}}
+                                }
+                                Action("Ctrl+Alt+Delete",enabled){cad=true}
+                                TextButton(onClick={controller.release()},enabled=enabled){Text("Release all keys (recovery)")}
+                                Text("Show Keyboard keeps the last clicked area visible during resizing. Pan or zoom to adjust it. This follows a click, not the remote text caret.",style=MaterialTheme.typography.bodySmall)
                             }
                             "Display"->{
                                 Text("View On This Phone",style=MaterialTheme.typography.titleSmall)
@@ -247,8 +267,12 @@ import kotlin.math.roundToInt
                                 }
                                 Text(audioStatus,style=MaterialTheme.typography.bodySmall)
                                 Text("Sound needs audio enabled in the saved Guacamole connection and remote system. Use Android media volume.",style=MaterialTheme.typography.bodySmall)
+                                HorizontalDivider()
+                                FileControls(controller.files,enabled,
+                                    {saveFileId=controller.files.offerId;saveDocument.launch(controller.files.offerName)},
+                                    {if(controller.files.prepareUpload())openDocument.launch(arrayOf("*/*"))})
                             }
-                            "Clip"->ClipboardContent(activity,received,clipStatus,enabled){cmd("clipboard","text",it)}
+                            "Clip"->ClipboardContent(activity,received,clipStatus,enabled){text,shortcut->controller.command(JSONObject().put("type","clipboard").put("text",text).put("paste",shortcut))}
                         }
                     }
                     if(panelScroll.canScrollForward)Text("Swipe up for more controls",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=8.dp))
@@ -256,11 +280,32 @@ import kotlin.math.roundToInt
             }
         }
         } else FloatingControl(preferences){controller.command("pointerRelease");controls=true}
+        if(!controls&&controller.files.offerId!=0)Surface(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(12.dp),shape=RoundedCornerShape(12.dp)) {
+            TextButton(onClick={tab="Session";controls=true}){Text("Download ready · open Session controls")}
+        }
     }
     if(disconnect)SessionConfirmation("Disconnect from this desktop?",if(exitAfterDisconnect)"This closes the tunnel and exits GuacAndroid." else "Your Guacamole login stays active. You will return to Connections.","Disconnect",{disconnect=false;exitAfterDisconnect=false}){endSession()}
     if(cad)SessionConfirmation("Send Ctrl+Alt+Delete?","This goes to ${connection.name}.","Send",{cad=false}){controller.command("cad");cad=false}
     if(resolutionPanel)DesktopSizePanel(desktop,{resolutionPanel=false}){configure(it);resolutionPanel=false}
     if(requiredFields.isNotEmpty())RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}
+}
+
+@Composable private fun FileControls(files:RemoteFiles,enabled:Boolean,save:()->Unit,open:()->Unit) {
+    Text("Files",style=MaterialTheme.typography.titleSmall)
+    Text(files.message,style=MaterialTheme.typography.bodySmall)
+    if(files.offerId!=0)Action("Save download",enabled,onClick=save)
+    if(files.busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Transferred: ${files.bytes} bytes",style=MaterialTheme.typography.bodySmall)}
+    if(files.busy||files.offerId!=0)Action("Cancel transfer"){files.cancel()}
+    if(files.systems.isNotEmpty()&&!files.busy&&files.offerId==0) {
+        files.systems.forEach{system->Action("Browse ${system.name}",enabled){files.browse(system.id)}}
+        if(files.directory.isNotEmpty()) {
+            Text("Directory: ${files.directory}",style=MaterialTheme.typography.bodySmall)
+            Action("Upload document here",enabled,onClick=open)
+            Text("Uploads receive a unique filename to avoid replacing remote files. Maximum 2 GiB per transfer.",style=MaterialTheme.typography.bodySmall)
+            files.entries.forEach{entry->Action((if(entry.directory)"Open " else "Download ")+RemoteFiles.safeName(entry.path),enabled){if(entry.directory)files.browse(files.systemId,entry.path)else files.download(entry.path)}}
+        }
+    }
+    Text("Available only when the connection exposes stock file streams or a filesystem. Server upload/download restrictions still apply.",style=MaterialTheme.typography.bodySmall)
 }
 
 /** Keep labels intact at larger font scales; the usual five-tab row remains unchanged. */
@@ -300,21 +345,42 @@ import kotlin.math.roundToInt
     }
 }
 @Composable private fun ActionRow(content:@Composable RowScope.()->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),content=content)}
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun ModifierAction(text:String,enabled:Boolean,active:Boolean,tap:()->Unit,hold:()->Unit) {
+    Surface(shape=RoundedCornerShape(8.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline),
+        color=if(active)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        modifier=Modifier.heightIn(min=48.dp).semantics{selected=active;stateDescription=if(active)"Held" else "Released"}
+            .combinedClickable(enabled=enabled,role=Role.Button,onClick=tap,onLongClick=hold,onLongClickLabel="Latch $text")) {
+        Box(Modifier.padding(12.dp),contentAlignment=Alignment.Center){Text(text,style=MaterialTheme.typography.labelMedium)}
+    }
+}
 @Composable private fun Action(text:String,enabled:Boolean=true,active:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit){
     OutlinedButton(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(8.dp),modifier=modifier.heightIn(min=48.dp).semantics{selected=active;if(text=="⌫")contentDescription="Backspace"},
         colors=ButtonDefaults.outlinedButtonColors(containerColor=if(active)MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent),
         contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){Text(text,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}
 }
-@Composable private fun ClipboardContent(context:Context,received:String,status:String,enabled:Boolean,send:(String)->Unit) {
-    var outgoing by remember{mutableStateOf("")};var copied by remember(received){mutableStateOf(false)}
+@Composable private fun ClipboardContent(context:Context,received:String?,status:String,enabled:Boolean,send:(String,String)->Unit) {
+    var localStatus by remember(received,status){mutableStateOf("")}
+    var shortcut by remember{mutableStateOf("ctrl-v")}
     Text("Plain-text Clipboard",style=MaterialTheme.typography.titleSmall)
-    Text("Android → remote: paste or type here, then send.",style=MaterialTheme.typography.bodySmall)
-    OutlinedTextField(outgoing,{outgoing=it.take(65536)},label={Text("Text to send")},modifier=Modifier.fillMaxWidth(),maxLines=4)
-    Action("Send To Remote",enabled){send(outgoing)}
+    Text("Focus the remote application first. Paste transfers Android text, then sends the selected shortcut without clicking or pressing Enter.",style=MaterialTheme.typography.bodySmall)
+    Controls {listOf("Ctrl+V" to "ctrl-v","Ctrl+Shift+V" to "ctrl-shift-v","Shift+Insert" to "shift-insert").forEach{(label,value)->Action(label,enabled,shortcut==value){shortcut=value}}}
+    Action("Paste to remote",enabled){
+        val clip=(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        val text=clip?.takeIf{it.itemCount>0}?.getItemAt(0)?.text?.toString()
+        localStatus=when {
+            text==null->"Android clipboard has no plain text."
+            text.isEmpty()->"Android clipboard text is empty."
+            text.length>65536->"Clipboard text exceeds the 65,536-character limit."
+            else->{send(text,shortcut);""}
+        }
+    }
     HorizontalDivider()
-    Text("Remote → Android: copy on the remote, then copy the received text here.",style=MaterialTheme.typography.bodySmall)
-    OutlinedTextField(received,{},readOnly=true,label={Text("Received remote text")},modifier=Modifier.fillMaxWidth(),maxLines=4)
-    Action(if(copied)"Copied Locally" else "Copy Received Text",received.isNotEmpty()){(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid remote text",received).apply{description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}});copied=true}
-    Text(status,style=MaterialTheme.typography.bodySmall)
-    Text("Server clipboard restrictions apply. The Android clipboard is never monitored.",style=MaterialTheme.typography.bodySmall)
+    Text("Copy in the remote application first. Only text actually sent by the server can be copied here.",style=MaterialTheme.typography.bodySmall)
+    Action("Copy from remote",received!=null){
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GuacAndroid remote text",received.orEmpty()).apply{description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}})
+        localStatus=if(received.isNullOrEmpty())"Copied received empty text to Android." else "Copied received remote text to Android."
+    }
+    Text(localStatus.ifEmpty{status},style=MaterialTheme.typography.bodySmall)
+    Text("Server restrictions apply. Some stock servers do not acknowledge clipboard streams. Submission does not confirm application paste. Choose the shortcut supported by the focused application. Android clipboard access is explicit.",style=MaterialTheme.typography.bodySmall)
 }

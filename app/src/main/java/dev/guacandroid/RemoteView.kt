@@ -47,7 +47,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
         if(!value){release();hideKeyboard()}
         command(JSONObject().put("type","foreground").put("visible",value))
     }
-    fun stopTransport(){main.removeCallbacks(startupTimeout);release();transport.close();ended=true}
+    fun stopTransport(){main.removeCallbacks(startupTimeout);files.close();release();transport.close();ended=true}
     fun halt(message:String){stopTransport();event(JSONObject().put("type","status").put("state","error").put("message",message))}
     companion object { const val ORIGIN = "https://appassets.androidplatform.net"; const val PAGE = "$ORIGIN/session/index.html" }
     private val main = Handler(Looper.getMainLooper())
@@ -58,6 +58,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     val running get()=!ended && !disposing && !disposed
     private var ready = false
     private val diagnosticEvents=ArrayDeque<String>()
+    private var audioDiagnostic="Audio not initialized"
     private var displayDiagnostic="Desktop dimensions pending"
     private var paintDiagnostic="Canvas paint coverage not sampled"
     private var boundsDiagnostic="CSS display bounds pending"
@@ -70,7 +71,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
         if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid",value)
     }
     fun geometryDiagnostics():String = "$chromeDiagnostic\n${viewportInfo()}\n$displayDiagnostic\n$boundsDiagnostic\n$paintDiagnostic"
-    fun diagnostics():String = "GuacAndroid ${BuildConfig.VERSION_NAME}; Android ${android.os.Build.VERSION.SDK_INT}; WebView ${WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: "unknown"}\nTransport: WebSocket\n${geometryDiagnostics()}\n"+diagnosticEvents.joinToString("\n")
+    fun diagnostics():String = "GuacAndroid ${BuildConfig.VERSION_NAME}; Android ${android.os.Build.VERSION.SDK_INT}; WebView ${WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: "unknown"}\nTransport: WebSocket\n${geometryDiagnostics()}\n$audioDiagnostic\n"+diagnosticEvents.joinToString("\n")
     private var nativeTouches=0L
     private var bridgeMouse=0L
     private var bridgeKeys=0L
@@ -97,6 +98,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     val web = WebView(this.context)
     val ime = RemoteImeView(this.context, ::command)
+    val files=RemoteFiles(appContext,::command)
     val view = FrameLayout(this.context)
     @SuppressLint("ClickableViewAccessibility") // Non-consuming observer: WebView retains all click/accessibility handling.
     private fun observeTouches(){web.setOnTouchListener { _, _ -> nativeTouches++; false }}
@@ -166,7 +168,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                 val path = request.url.path
                 if (request.method == "GET" && request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net"
                     && request.url.port in setOf(-1,443) && request.url.userInfo == null && request.url.query == null
-                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/audio.js", "/session/progress.js", "/session/scroll.js", "/session/guacamole-1.6.0.js")) {
+                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/clipboard.js", "/session/files.js", "/session/audio.js", "/session/progress.js", "/session/scroll.js", "/session/guacamole-1.6.0.js")) {
                     // Use only a fixed allowlist of bundled assets. Never fall back to the network.
                     val name = path!!.removePrefix("/session/")
                     val mime = if(name.endsWith(".js")) "application/javascript" else if(name.endsWith(".css")) "text/css" else "text/html"
@@ -213,6 +215,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
             try {
                 val j = JSONObject(data)
                 when (j.optString("type")) {
+                    "fileSystems","fileDirectory","fileStatus","fileOffer","fileUploadStarted","fileDone","fileChunk","fileEnd","fileRead" -> files.event(j)
                     "ready" -> { ready = true;command(JSONObject().put("type","foreground").put("visible",visible)); publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","scrollSpeed").put("value",prefs.getFloat("scroll-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true))) }
                     "open" -> if (ready && !ended) transport.open(j.optDouble("width", 1280.0).toInt(), j.optDouble("height", 720.0).toInt(), j.optDouble("dpi", 96.0).toInt(),(j.optJSONArray("audio")?:org.json.JSONArray()).let{a->(0 until minOf(a.length(),2)).map{a.optString(it)}.filter{it in setOf("audio/L8","audio/L16")}.distinct()})
                     "send" -> if (ready && !ended) {
@@ -235,6 +238,10 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                         paintDiagnostic="Layout zoom; alpha columns L/C/R height=${j.optInt("height")}: $rows; layer bounds: $bounds"
                     }
                     "audio", "status", "geometry", "modifiers", "resolution", "requiredDone", "released", "pointerReleased", "clipboardStatus" -> {
+                        if(j.optString("type")=="audio") {
+                            val state=j.optString("state").takeIf{it in setOf("waiting","offered","receiving","muted","unsupported","suspended","failed","unavailable","closed")}?:"unknown"
+                            audioDiagnostic="Audio: $state; offered=${j.optLong("offered").coerceAtLeast(0)}; unsupported=${j.optLong("unsupported").coerceAtLeast(0)}; chunks=${j.optLong("chunks").coerceAtLeast(0)}; bytes=${j.optLong("bytes").coerceAtLeast(0)}; ended=${j.optLong("ended").coerceAtLeast(0)}"
+                        }
                         if(j.optString("type")=="geometry") {
                             val mode=j.optString("view").takeIf{it in setOf("fit","fill","actual","custom")} ?: "unknown"
                             displayDiagnostic="Desktop ${j.optInt("width")} x ${j.optInt("height")}; physical zoom ${kotlin.math.round(j.optDouble("scale",1.0)*100).toInt()}%; view=$mode; CSS viewport ${j.optInt("vw")} x ${j.optInt("vh")}; offset ${j.optInt("x")},${j.optInt("y")}; DPR ${j.optDouble("dpr",1.0)}"
@@ -275,7 +282,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     fun command(type: String) = command(JSONObject().put("type", type))
     fun configure(settings: DesktopSettings) { desktop=settings; command(settings.json()) }
-    fun keyboard() { ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
+    fun keyboard() { command("typingFocus");ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
     fun hideKeyboard() { ime.flushComposition(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(ime.windowToken, 0) }
     fun release() { ime.clearComposition(); command("release") }
     fun dispose(done:()->Unit={}) {
@@ -283,7 +290,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
         disposedCallbacks+=done
         if(disposing)return
         disposing=true;listener=null;uiOwner=null;context.baseContext=appContext;main.removeCallbacks(startupTimeout)
-        release();hideKeyboard();command("disconnect")
+        files.close();release();hideKeyboard();command("disconnect")
         main.postDelayed({transport.close {
             disposed=true
             if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))WebViewCompat.removeWebMessageListener(web,"GuacBridge")

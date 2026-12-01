@@ -7,14 +7,14 @@ const path = require('node:path');
 function environment() {
     let time = 1000, sequence = 0;
     const timers = new Map();
-    const ctx = {console, Uint8Array, ArrayBuffer, navigator:{platform:'Linux'}, document:{body:{scrollLeft:0,scrollTop:0,offsetLeft:0,offsetTop:0},documentElement:{scrollLeft:0,scrollTop:0}}, Date:class extends Date {constructor(){super(time);} static now(){return time;}}};
-    ctx.window = ctx;ctx.performance={now:()=>time};
+    const ctx = {console, TextEncoder, Uint8Array, ArrayBuffer, navigator:{platform:'Linux'}, document:{body:{scrollLeft:0,scrollTop:0,offsetLeft:0,offsetTop:0},documentElement:{scrollLeft:0,scrollTop:0}}, Date:class extends Date {constructor(){super(time);} static now(){return time;}}};
+    ctx.btoa=value=>Buffer.from(value,'binary').toString('base64');ctx.atob=value=>Buffer.from(value,'base64').toString('binary');ctx.window = ctx;ctx.performance={now:()=>time};
     ctx.devicePixelRatio=2.625;
     ctx.setTimeout=(f,delay)=>{timers.set(++sequence,{f,at:time+delay});return sequence;};
     ctx.clearTimeout=id=>timers.delete(id);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
-    for(const name of ['viewport','keys','audio','scroll','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
+    for(const name of ['viewport','keys','clipboard','files','audio','scroll','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
     function advance(ms){time+=ms;for(const [id,t] of timers){if(t.at<=time){timers.delete(id);t.f();}}}
     function element(width=1000,height=800){const handlers={};return {get offsetWidth(){return parseFloat(this.style.width)||width;},get offsetHeight(){return parseFloat(this.style.height)||height;},offsetLeft:0,offsetTop:0,offsetParent:ctx.document.body,style:{},addEventListener(n,f,capture=false){(handlers[n]??=[]).push({f,capture});},dispatch(n,touches){const e={touches,preventDefault(){},stopPropagation(){}};(handlers[n]||[]).slice().sort((a,b)=>Number(b.capture)-Number(a.capture)).forEach(({f})=>f(e));}};}
     return {G:ctx.Guacamole,advance,element,ctx};
@@ -301,4 +301,47 @@ test('pointer-path diagnostics distinguish changed output and server cursor upda
     let d=ctx.inputDiagnostics();assert.ok(d.motionChanges>0);assert.equal(d.cursorUpdates,d.motionChanges);assert.equal(d.cursorMatchesPointer,true);
     tunnel.oninstruction('mouse',['0','0']);d=ctx.inputDiagnostics();assert.equal(d.serverMouse,1);assert.equal(d.serverMouseMatches,0);
     assert.ok(!Object.keys(d).some(k=>['x','y','password','text','key','token'].includes(k)));
+});
+
+test('two-thumb staggered contact/release tolerates 500 ms without a left click or held right button',()=>{
+ const {stage,advance,mouseStates}=sessionFixture();const p=stage.child;
+ const a={clientX:100,clientY:100},b={clientX:170,clientY:100};mouseStates.length=0;
+ p.dispatch('touchstart',[a]);advance(180);p.dispatch('touchstart',[a,b]);advance(170);
+ p.dispatch('touchend',[b]);advance(150);p.dispatch('touchend',[]);advance(700);
+ assert.equal(mouseStates.filter(s=>s.right).length,1);assert.ok(mouseStates.every(s=>!s.left&&!s.up&&!s.down));assert.equal(mouseStates.at(-1).right,false);
+});
+test('two-thumb timeout, movement and cancellation never fall back to left click',()=>{
+ for(const kind of ['timeout','move','cancel']) {
+  const {stage,advance,mouseStates}=sessionFixture();const p=stage.child,a={clientX:100,clientY:100},b={clientX:170,clientY:100};mouseStates.length=0;
+  p.dispatch('touchstart',[a]);advance(100);p.dispatch('touchstart',[a,b]);advance(kind==='timeout'?600:40);
+  if(kind==='move')p.dispatch('touchmove',[{...a,clientX:125},{...b,clientX:195}]);
+  p.dispatch(kind==='cancel'?'touchcancel':'touchend',[]);advance(700);
+  assert.ok(mouseStates.every(s=>!s.left&&!s.right));
+ }
+});
+test('clipboard sends bounded UTF-8 blobs then a paste chord after stream end, with or without ACKs',()=>{
+ for(const acknowledged of [false,true]){
+  const {G,ctx,advance}=environment(),sent=[],reports=[],keys=[];let stream;
+  const client={createClipboardStream:()=>stream={index:0,sendBlob:b=>sent.push(b),sendEnd:()=>sent.push('end')}};
+  const k=new ctx.GuacKeys((d,v)=>keys.push([d,v]),()=>{}),clip=new ctx.GuacClipboard(G,client,k,()=>true,s=>reports.push(s));
+  const text='abc 😀\n'.repeat(1000);clip.send(text,'ctrl-v');assert.equal(keys.length,0);
+  if(acknowledged)stream.onack(new G.Status(0,'OK'));
+  advance(500);assert.equal(sent.at(-1),'end');assert.equal(keys.length,0);advance(250);
+  assert.equal(Buffer.concat(sent.slice(0,-1).map(b=>Buffer.from(b,'base64'))).toString('utf8'),text);
+  assert.ok(sent.slice(0,-1).every(b=>Buffer.from(b,'base64').length<=6048));
+  assert.deepEqual(keys,[[1,0xFFE3],[1,0x76],[0,0x76],[0,0xFFE3]]);assert.match(reports.at(-1),/Paste shortcut sent/);
+  assert.equal(reports.at(-1).includes('no clipboard acknowledgement'),!acknowledged);
+ }
+});
+test('clipboard early/late rejection, held keys and background never send a paste shortcut',()=>{
+ for(const kind of ['reject','late-reject','held','background']) {
+  const {G,ctx,advance}=environment(),sent=[],reports=[],keys=[];let stream,ready=true;
+  const client={createClipboardStream:()=>stream={index:0,sendBlob:b=>sent.push(b),sendEnd:()=>sent.push('end')}};
+  const k=new ctx.GuacKeys((d,v)=>keys.push([d,v]),()=>{}),clip=new ctx.GuacClipboard(G,client,k,()=>ready,s=>reports.push(s));
+  if(kind==='held')k.toggle(0xFFE9);keys.length=0;clip.send('synthetic','ctrl-v');
+  if(kind==='reject')stream.onack(new G.Status(0x100,'private server message'));
+  if(kind==='background')ready=false;
+  advance(500);if(kind==='late-reject')clip.ack(0,0x100);advance(250);
+  assert.equal(keys.length,0);assert.ok(!reports.join().includes('private server message'));
+ }
 });

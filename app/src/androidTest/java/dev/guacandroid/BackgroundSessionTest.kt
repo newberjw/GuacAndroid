@@ -18,7 +18,7 @@ class BackgroundSessionTest {
     private val instrument=InstrumentationRegistry.getInstrumentation()
     private val device=UiDevice.getInstance(instrument)
     private val context get()=instrument.targetContext
-    private fun await(message:String,predicate:()->Boolean){val end=SystemClock.elapsedRealtime()+16000;while(SystemClock.elapsedRealtime()<end){if(predicate())return;SystemClock.sleep(100)};fail(message)}
+    private fun await(message:String,predicate:()->Boolean){val end=SystemClock.elapsedRealtime()+16000;while(SystemClock.elapsedRealtime()<end){if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache();if(predicate())return;SystemClock.sleep(100)};fail(message)}
     private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
     private fun post(path:String){(URL("${TestEndpoint.base}fixture/$path").openConnection() as HttpURLConnection).apply{requestMethod="POST";connectTimeout=3000;readTimeout=3000}.inputStream.close()}
     @Test fun sameTunnelSurvivesBackgroundRecreationAndTaskRemoval(){
@@ -72,9 +72,17 @@ class BackgroundSessionTest {
             device.findObject(By.desc("Session controls")).click();SystemClock.sleep(300);device.findObject(By.text("Session")).click();SystemClock.sleep(300)
             // This control may sit below the fold on a denser emulator configuration.
             val exitLabel=By.text("Disconnect and exit")
-            if(!device.hasObject(exitLabel))device.findObject(By.scrollable(true))?.scrollUntil(
-                androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Until.hasObject(exitLabel))
-            val exit=device.findObject(exitLabel);assertNotNull(exit);exit.click();SystemClock.sleep(300);device.findObject(By.text("Disconnect")).click()
+            repeat(8){
+                if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()
+                val button=device.findObject(exitLabel)
+                if(button==null||button.visibleBounds.height()<30){
+                    val region=device.findObject(By.scrollable(true))?.visibleBounds
+                    if(region!=null)device.swipe(region.centerX(),region.top+region.height()*8/10,region.centerX(),region.top+region.height()*2/10,25)
+                    SystemClock.sleep(250)
+                }
+            }
+            val exit=device.findObject(exitLabel);assertNotNull("Disconnect and exit control",exit);exit.click();SystemClock.sleep(300)
+            await("Disconnect confirmation"){device.hasObject(By.text("Disconnect from this desktop?"))};device.findObject(By.text("Disconnect")).click()
             await("Explicit exit left a tunnel"){model.remote==null&&state().getInt("active")==0&&!model.live.serviceWanted}
             notes+="PASS explicit Disconnect and exit"
             File(folder,"background-results.txt").writeText(notes.joinToString("\n"))

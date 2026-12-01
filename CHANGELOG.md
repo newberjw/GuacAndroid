@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.5 — local phone-feedback candidate
+
+- Keep the last clicked remote area visible when Show Keyboard resizes the viewport. Manual pan/zoom overrides the limited focus aid; generic caret following is not available from stock pixel/mouse information.
+- Give two-thumb right-clicks a longer gesture window while retaining the coordinated scroll/pinch path and original single-finger timing.
+- Send ordinary modifier taps; long-press to latch and tap held modifiers to release. Add a directional arrow cluster and quieter key recovery action.
+- Replace clipboard text boxes with explicit Paste to remote and Copy from remote. Complete stock clipboard streams before a supported paste chord, preserve remote focus, handle available acknowledgements/rejections and held keys, and correctly encode supplementary Unicode.
+- Report offered audio streams, unsupported formats, received bytes, suspended/muted playback and failures separately. Release the closed AudioContext singleton so later sessions can initialize playback.
+- Add bounded stock file downloads and advertised-filesystem uploads through Android document pickers, with progress, cancellation, timeout, safe/unique names and partial-transfer cleanup. Actual availability and restrictions depend on the server.
+- Remove the profile editor's username field without changing existing remembered usernames. Align profile actions and use a generic example URL.
+
+See [validation and the targeted phone checklist](docs/PHONE-FEEDBACK-1.0.5.md). No publication or phone installation is implied.
+
 ## 1.0.4 — local security candidate
 
 - Bind remembered Cloudflare authorization to the individual server profile and deployment. Profiles that shared an ambiguous old record require a fresh browser sign-in.

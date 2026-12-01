@@ -79,7 +79,7 @@ class RenderingAudioTest {
             scenario.onActivity{it.activeRemote!!.command(JSONObject().put("type","audio").put("enabled",true))}
             val enabled=js("""JSON.stringify({gain:Guacamole.AudioContextFactory.singleton.destination.gain.value})""");assertEquals(1.0,enabled.getDouble("gain"),0.0)
             scenario.onActivity{File(output,"diagnostics.txt").writeText(it.activeRemote!!.diagnostics());it.activeRemote!!.command("disconnect")}
-            waitFor("Audio context/tunnel not closed"){metrics().getString("audioState")=="closed"&&state().getInt("active")==0}
+            waitFor("Audio context/tunnel not closed"){metrics().getString("audioState")=="none"&&state().getInt("active")==0}
             File(output,"audio-result.txt").writeText("PASS: advertised PCM formats, running AudioContext, official audio stream ACK, gain mute/unmute without queued clock suspension, context closed on disconnect. Speaker audibility and real RDP audio not asserted.\n")
         } finally {
             scenario.onActivity{if(::model.isInitialized&&model.session!=null)model.logout()};SystemClock.sleep(300);scenario.close();device.unfreezeRotation()

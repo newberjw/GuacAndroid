@@ -28,8 +28,9 @@ class GuacViewport {
         if(changed)this.panned=false;
         this.scale=this.mode==='fit' ? Math.min(vw/w,vh/h) : this.mode==='fill' ? vh/h : this.mode==='actual' ? 1/dpr : physical/dpr;
         this.x=vw/2-nx*w*this.scale; this.y=vh/2-ny*h*this.scale; this.clamp();
+        if(changed&&this.typingTarget)this.follow(this.typingTarget.x,this.typingTarget.y);
     }
-    view(mode) { if(!['fit','fill','actual'].includes(mode))return; this.mode=mode; this.panned=false; this.resize(this.w,this.h,this.vw,this.vh,this.dpr); }
+    view(mode) { if(!['fit','fill','actual'].includes(mode))return; this.mode=mode; this.typingTarget=null; this.panned=false; this.resize(this.w,this.h,this.vw,this.vh,this.dpr); }
     remote(x,y,clamped=true) {
         const rx=(x-this.x)/this.scale, ry=(y-this.y)/this.scale;
         return {x:clamped?Math.max(0,Math.min(this.w-1,rx)):rx,y:clamped?Math.max(0,Math.min(this.h-1,ry)):ry};
@@ -41,11 +42,13 @@ class GuacViewport {
     }
     contains(x,y) {const p=this.remote(x,y,false);return p.x>=0&&p.y>=0&&p.x<this.w&&p.y<this.h;}
     zoom(factor,x=this.vw/2,y=this.vh/2) {
+        this.typingTarget=null;
         const point=this.remote(x,y,false); this.mode='custom';
         this.scale=Math.max(.05,Math.min(8,this.scale*this.dpr*factor))/this.dpr;
         this.x=x-point.x*this.scale;this.y=y-point.y*this.scale;this.clamp();
     }
-    pan(dx,dy) {this.panned=true;this.x+=dx;this.y+=dy;this.clamp();}
+    typing(point) {this.typingTarget=point?{...point}:null;if(point)this.follow(point.x,point.y);}
+    pan(dx,dy) {this.typingTarget=null;this.panned=true;this.x+=dx;this.y+=dy;this.clamp();}
     follow(x,y) {
         const margin=Math.min(24,this.vw/8,this.vh/8), px=this.x+x*this.scale, py=this.y+y*this.scale;
         if(px<margin)this.x+=margin-px;else if(px>this.vw-margin)this.x+=this.vw-margin-px;

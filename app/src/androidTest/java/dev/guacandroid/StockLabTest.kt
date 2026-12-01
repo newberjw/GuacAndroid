@@ -85,6 +85,11 @@ class StockLabTest {
                     model.live.controller?.sessionState == "connected" && !device.hasObject(By.text("Remote sign-in"))
                 }
                 val controller = model.live.controller!!
+                ui {
+                    File(dir,"stock-${entry.protocol}-capabilities.txt").writeText(
+                        controller.diagnostics().lineSequence().filter{it.startsWith("Audio:")}.joinToString("\n")+
+                            "\nAdvertised filesystems=${controller.files.systems.size}\n")
+                }
                 assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
                 if (entry.protocol == "vnc") {
                     // The lab's only X11 application is a focused disposable xterm.
@@ -94,6 +99,21 @@ class StockLabTest {
                     }
                     SystemClock.sleep(700)
                     if(InstrumentationRegistry.getArguments().getString("stockClipboard")=="true"){
+                        // Paste into an already focused disposable application, not just its clipboard.
+                        ui {
+                            controller.command(JSONObject().put("type","text").put("text","cat > /tmp/guacandroid-direct-paste"))
+                            controller.command(JSONObject().put("type","key").put("key",65293))
+                        }
+                        SystemClock.sleep(400)
+                        ui {controller.command(JSONObject().put("type","clipboard").put("paste","shift-insert")
+                            .put("text","typing check ".repeat(80)+"\nsecond line\nthird line\n"))}
+                        SystemClock.sleep(1500)
+                        ui {
+                            controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))
+                            controller.command(JSONObject().put("type","key").put("key",100))
+                            controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))
+                        }
+                        SystemClock.sleep(500)
                         ui { controller.command(JSONObject().put("type","clipboard").put("text","lab-outgoing")) }
                         SystemClock.sleep(1000)
                         ui {
@@ -104,7 +124,9 @@ class StockLabTest {
                         device.findObject(By.desc("Session controls")).click()
                         waitFor("Clipboard tab"){device.hasObject(By.text("Clip"))}
                         device.findObject(By.text("Clip")).click()
-                        waitFor("Clipboard from stock desktop"){device.hasObject(By.text("lab-return"))}
+                        waitFor("Clipboard from stock desktop"){device.hasObject(By.text("Received plain text from the remote session."))}
+                        device.findObject(By.text("Copy from remote")).click()
+                        ui { assertEquals("lab-return",(context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()) }
                     }
                 }
                 ui { model.live.disconnect() }

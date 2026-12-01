@@ -54,7 +54,7 @@ class VncChallengeTest {
                 await("Keyboard input missing after VNC password"){val a=state().getJSONArray("keys");(keyCount until a.length()).any{a.getJSONArray(it).getInt(0)==97&&a.getJSONArray(it).getInt(1)==1}}
                 ui{model.live.controller!!.hideKeyboard()};SystemClock.sleep(300)
                 val folder=File(context.getExternalFilesDir(null),"background-patch").apply{mkdirs()}
-                device.takeScreenshot(File(folder,"vnc-synthetic-connected.png"));ui{model.live.controller!!.captureDiagnostics{report->File(folder,"vnc-diagnostics.txt").writeText(report)}};await("Input snapshot missing"){val snapshot=File(folder,"vnc-diagnostics.txt");snapshot.exists()&&snapshot.readText().contains("Input mode=trackpad")};assertTrue(File(folder,"vnc-diagnostics.txt").readText().contains("ready=true"))
+                if(InstrumentationRegistry.getArguments().getString("screenshots")!="false")device.takeScreenshot(File(folder,"vnc-synthetic-connected.png"));ui{model.live.controller!!.captureDiagnostics{report->File(folder,"vnc-diagnostics.txt").writeText(report)}};await("Input snapshot missing"){val snapshot=File(folder,"vnc-diagnostics.txt");snapshot.exists()&&snapshot.readText().contains("Input mode=trackpad")};assertTrue(File(folder,"vnc-diagnostics.txt").readText().contains("ready=true"))
                 close();assertSame(account,model.session)
             }
             ui{model.open(RemoteConnection("fixture","vnc-interactive","Wrong password VNC fixture","vnc"))}

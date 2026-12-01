@@ -53,6 +53,8 @@ import kotlin.math.roundToInt
     var viewMode by remember(attempt){mutableStateOf("fit")}
     var received by remember(attempt){mutableStateOf<String?>(null)}
     var clipStatus by remember(attempt){mutableStateOf("No clipboard text received from the remote session yet.")}
+    var typingState by remember(attempt){mutableStateOf("closed")}
+    var typingExperimental by remember(attempt){mutableStateOf(false)}
     var disconnect by remember{mutableStateOf(false)}
     var exitAfterDisconnect by remember{mutableStateOf(false)}
     var cad by remember{mutableStateOf(false)}
@@ -107,6 +109,7 @@ import kotlin.math.roundToInt
             "pointerReleased"->drag=false
             "clipboard"->{received=j.optString("text");clipStatus="Received plain text from the remote session."}
             "clipboardStatus"->clipStatus=j.optString("message")
+            "typingStatus"->{typingState=j.optString("state");typingExperimental=j.optBoolean("experimental")}
             "required"->requiredFields=RemoteCredentials.fields(j.getJSONArray("fields"))
             "requiredDone"->requiredFields=emptyList()
             "scriptWarning"->scriptWarning=true
@@ -219,7 +222,19 @@ import kotlin.math.roundToInt
                                 }
                                 Action("Ctrl+Alt+Delete",enabled){cad=true}
                                 TextButton(onClick={controller.release()},enabled=enabled){Text("Release all keys (recovery)")}
-                                Text("Show Keyboard keeps the last clicked area visible during resizing. Pan or zoom to adjust it. This follows a click, not the remote text caret.",style=MaterialTheme.typography.bodySmall)
+                                Text(when(typingState){
+                                    "tracking"->"Experimental: following a detected caret-shaped pixel pattern."
+                                    "anchor"->"Zoomed to the selected area. Moving caret tracking is off."
+                                    "paused"->"Typing follow paused. Show Keyboard resumes."
+                                    "ambiguous"->"Multiple possible carets; following stopped."
+                                    "lost"->"Caret lost; following stopped."
+                                    "no-target"->"Click a remote text field first."
+                                    "unavailable"->"Pixel detection unavailable; view remains adjustable."
+                                    "searching"->"Looking for a blinking caret near the selected area…"
+                                    else->"Show Keyboard magnifies and centers the selected area."
+                                },style=MaterialTheme.typography.bodySmall)
+                                Row(verticalAlignment=Alignment.CenterVertically){Switch(typingExperimental,{cmd("typingExperimental","enabled",it)},modifier=Modifier.semantics{contentDescription="Experimental pixel caret following"});Text("Experimental caret following",Modifier.padding(start=8.dp))}
+                                Text("Off by default. Local pixel analysis can lose the caret or mistake animations for it. Pan or zoom pauses following; Show Keyboard resumes. Closing the keyboard restores your previous view unless you adjusted it.",style=MaterialTheme.typography.bodySmall)
                             }
                             "Display"->{
                                 Text("View On This Phone",style=MaterialTheme.typography.titleSmall)

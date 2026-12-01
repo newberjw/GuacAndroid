@@ -114,6 +114,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     private fun publishSafeArea() {
         val insets=androidx.core.view.ViewCompat.getRootWindowInsets(web)?:return
+        command(JSONObject().put("type","typingIme").put("visible",insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) && ime.hasFocus()))
         val safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.systemGestures() or androidx.core.view.WindowInsetsCompat.Type.systemBars())
         val xy=IntArray(2);web.getLocationInWindow(xy)
         command(JSONObject().put("type","safeArea")
@@ -168,7 +169,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                 val path = request.url.path
                 if (request.method == "GET" && request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net"
                     && request.url.port in setOf(-1,443) && request.url.userInfo == null && request.url.query == null
-                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/keys.js", "/session/clipboard.js", "/session/files.js", "/session/audio.js", "/session/progress.js", "/session/scroll.js", "/session/guacamole-1.6.0.js")) {
+                    && path in setOf("/session/index.html", "/session/session.js", "/session/session.css", "/session/viewport.js", "/session/caret.js", "/session/typing.js", "/session/keys.js", "/session/clipboard.js", "/session/files.js", "/session/audio.js", "/session/progress.js", "/session/scroll.js", "/session/guacamole-1.6.0.js")) {
                     // Use only a fixed allowlist of bundled assets. Never fall back to the network.
                     val name = path!!.removePrefix("/session/")
                     val mime = if(name.endsWith(".js")) "application/javascript" else if(name.endsWith(".css")) "text/css" else "text/html"
@@ -237,7 +238,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                         val bounds=(0 until minOf(clips?.length()?:0,6)).joinToString("; "){i->val c=clips!!.optJSONObject(i);"${c?.optInt("width",0)}x${c?.optInt("height",0)}"}
                         paintDiagnostic="Layout zoom; alpha columns L/C/R height=${j.optInt("height")}: $rows; layer bounds: $bounds"
                     }
-                    "audio", "status", "geometry", "modifiers", "resolution", "requiredDone", "released", "pointerReleased", "clipboardStatus" -> {
+                    "audio", "status", "geometry", "modifiers", "resolution", "requiredDone", "released", "pointerReleased", "clipboardStatus", "typingStatus" -> {
                         if(j.optString("type")=="audio") {
                             val state=j.optString("state").takeIf{it in setOf("waiting","offered","receiving","muted","unsupported","suspended","failed","unavailable","closed")}?:"unknown"
                             audioDiagnostic="Audio: $state; offered=${j.optLong("offered").coerceAtLeast(0)}; unsupported=${j.optLong("unsupported").coerceAtLeast(0)}; chunks=${j.optLong("chunks").coerceAtLeast(0)}; bytes=${j.optLong("bytes").coerceAtLeast(0)}; ended=${j.optLong("ended").coerceAtLeast(0)}"

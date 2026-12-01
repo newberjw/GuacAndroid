@@ -88,7 +88,7 @@ class TrackpadGestureTest {
                 snapshot("$label-before");var initial=geometry();var count=state().getJSONArray("mouse").length()
                 gesture(points(.24f),points(.64f),trailing=true)
                 snapshot("$label-after");val enlarged=geometry();assertTrue("Trackpad pinch did not enlarge $label",enlarged.getDouble("w")>initial.getDouble("w")*2);noPress(count)
-                device.takeScreenshot(File(output,"$label-pinch-in.png"))
+                if(InstrumentationRegistry.getArguments().getString("screenshots")!="false")device.takeScreenshot(File(output,"$label-pinch-in.png"))
                 count=state().getJSONArray("mouse").length();gesture(points(.64f),points(.30f))
                 assertTrue("Trackpad pinch did not shrink $label",geometry().getDouble("w")<enlarged.getDouble("w")*.6);noPress(count)
                 initial=geometry();count=state().getJSONArray("mouse").length()
@@ -137,7 +137,7 @@ class TrackpadGestureTest {
             val box=scrollSlider.visibleBounds;device.click(box.right-12,box.centerY());SystemClock.sleep(500)
             assertTrue("Slider not persisted",prefs.getFloat("scroll-speed",0f)>2.5f)
             assertEquals("Scroll setting altered cursor speed",1f,prefs.getFloat("pointer-speed",0f))
-            device.takeScreenshot(File(output,"scroll-speed-controls.png"))
+            if(InstrumentationRegistry.getArguments().getString("screenshots")!="false")device.takeScreenshot(File(output,"scroll-speed-controls.png"))
             results+="PASS wheel sensitivity min/default/max=$wheelCounts; direct scrolling has no clicks; independent persistent slider directly below Pointer speed."
             device.findObject(By.text("Close")).click()
             assertEquals("Local gestures resized remote desktop",resizes,state().getJSONArray("resizes").length())

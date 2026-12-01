@@ -79,16 +79,15 @@ test('relative pointer speed changes deltas once at every viewing scale and clam
     }
 });
 
-test('typing anchor survives keyboard and rotation at custom scale, but manual pan opts out',()=>{
- const v=new View();v.resize(1920,1080,411,840,3);v.zoom(5);v.pan(0,1e4);
- const point={x:960,y:40};v.typing(point);const scale=v.scale;
- for(const [w,h] of [[411,350],[840,320],[411,840]]) {
-  v.resize(1920,1080,w,h,3);close(v.scale,scale);
-  assert.ok(v.x+point.x*v.scale>=0&&v.x+point.x*v.scale<=w);
-  assert.ok(v.y+point.y*v.scale>=0&&v.y+point.y*v.scale<=h);
+test('typing magnifies and centers every desktop edge, restores modes, and respects manual interruption',()=>{
+ for(const mode of ['fit','fill','actual','custom'])for(const point of [{x:1,y:1},{x:1919,y:1079},{x:1,y:1079},{x:1919,y:1}]){
+  const v=new View();v.resize(1920,1080,411,840,3);if(mode==='custom')v.zoom(15);else v.view(mode);
+  const before=v.scale;v.beginTyping();v.resize(1920,1080,411,350,3);v.centerTyping(point,18,true);
+  assert.ok(v.scale>=before);assert.ok(v.scale*18>=24);close(v.x+point.x*v.scale,411/2);close(v.y+point.y*v.scale,350/2);
+  v.resize(1920,1080,840,320,3);v.centerTyping(point);close(v.x+point.x*v.scale,420);close(v.y+point.y*v.scale,160);
+  v.resize(1920,1080,411,840,3);v.endTyping();assert.equal(v.mode,mode);close(v.scale,before);
+  v.beginTyping();v.centerTyping(point,18,true);v.pan(-25,-30);const adjusted=[v.x,v.y,v.scale];v.centerTyping({x:900,y:400});assert.deepEqual([v.x,v.y,v.scale],adjusted);v.endTyping();close(v.scale,adjusted[2]);assert.equal(v.typingPoint,null);
  }
- v.pan(0,-100);assert.equal(v.typingTarget,null);
- for(const mode of ['fit','fill','actual']) {v.view(mode);assert.equal(v.mode,mode);}
 });
 test('modifier taps are ordinary pairs; latch, unlatch and physical overlap never duplicate releases',()=>{
  const events=[],k=new Keys((d,v)=>events.push([d,v]),()=>{});

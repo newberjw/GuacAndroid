@@ -42,6 +42,7 @@
     const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let lastClick=null;
+    const typing=new GuacTyping(geometry,display,paint,(state,experimental)=>post('typingStatus',{state,experimental}),()=>foreground&&inputReady());
     const inputMetrics={starts:0,moves:0,ends:0,cancels:0,forwarded:0,blocked:0,invalid:0,motionChanges:0,cursorUpdates:0,serverMouse:0,serverMouseMatches:0,lastBlock:'none'};
     // Observe only mouse-event counts, retaining Apache's sole protocol handler unchanged.
     const handleInstruction=tunnel.oninstruction;
@@ -83,7 +84,7 @@
         connected = state === 3;
         progress.state(state);
         if(connected) { audio.start(); queueSize(); } // CONNECTED does not answer a pending required/argv challenge.
-        if(state >= 4) { files.cancel('Session ended; file transfer cancelled.');clipboard.cancel();audio.close();release(); required=[]; clearTimeout(resizeTimer); clearTimeout(resizeCheck); post('requiredDone'); }
+        if(state >= 4) { typing.stop();files.cancel('Session ended; file transfer cancelled.');clipboard.cancel();audio.close();release(); required=[]; clearTimeout(resizeTimer); clearTimeout(resizeCheck); post('requiredDone'); }
     };
     function statusMessage(code) {
         const messages = {
@@ -174,6 +175,9 @@
         // All input uses our explicit inverse geometry, not Display.getScale().
         display.scale(1);
         display.getElement().style.zoom=geometry.scale;
+        // Local typing zoom must not reinterpret the touchpad's retained pointer at
+        // its previous scale. This changes helper coordinates, never remote input.
+        if(helper){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
         stage.style.width=(geometry.w*geometry.scale)+'px'; stage.style.height=(geometry.h*geometry.scale)+'px';
         stage.style.left=geometry.x+'px';stage.style.top=geometry.y+'px';
         planeLayout();
@@ -318,11 +322,11 @@
             if(relative){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
             const moved=Math.floor(pointer.x)!==beforeX||Math.floor(pointer.y)!==beforeY;
             if(moved)inputMetrics.motionChanges++;
-            if(event.type==='mousedown'&&state.left){lastClick={...pointer};geometry.typingTarget=null;}
+            if(event.type==='mousedown'&&state.left){lastClick={...pointer};typing.click(lastClick);}
             client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,state.left||dragging,state.middle,state.right,state.up,state.down));
             if(moved&&display.cursorX===Math.floor(pointer.x)&&display.cursorY===Math.floor(pointer.y))inputMetrics.cursorUpdates++;
             display.showCursor(true);
-            if(relative){geometry.follow(pointer.x,pointer.y);paint();}
+            if(relative&&!geometry.typingSession){geometry.follow(pointer.x,pointer.y);paint();}
         }
         helper.onEach(['mousedown','mousemove','mouseup'],e=>{if(!e.state.up&&!e.state.down)forward(e,mode==='trackpad');});
         mouse.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,false));
@@ -343,7 +347,7 @@
         geometry.resize(display.getWidth(),display.getHeight(),bounds.width,bounds.height,devicePixelRatio);
         if(first)pointer={x:geometry.w/2,y:geometry.h/2};
         pointer.x=Math.min(pointer.x,geometry.w-1);pointer.y=Math.min(pointer.y,geometry.h-1);
-        release(false);paint();
+        release(false);paint();typing.settle();
         if(helper){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
         if(sizeMatches()){clearTimeout(resizeCheck);resolution('applied');}
     }
@@ -384,7 +388,7 @@
             case 'fileCancel': files.cancel();break;
             case 'fileUpload': if(!files.upload(command.id,command.path,command.name))post('fileDone',{id:0,ok:false,message:'Upload unavailable for this directory or another transfer is active.'});break;
             case 'fileUploadChunk': files.chunk(command.id,command.data,command.eof===true);break;
-            case 'foreground': foreground=command.visible===true; if(!foreground){clipboard.cancel();release();clearTimeout(resizeTimer);} else requestLayout(); audio.mute(audioEnabled&&foreground);break;
+            case 'foreground': foreground=command.visible===true; if(!foreground){typing.pause();clipboard.cancel();release();clearTimeout(resizeTimer);} else requestLayout(); audio.mute(audioEnabled&&foreground);break;
             case 'scrollSpeed': scrolling.sensitivity(Number(command.value));break;
             case 'viewportChanged': requestLayout();break;
             case 'configure':
@@ -407,7 +411,9 @@
             case 'key': tap(command.key); break;
             case 'modifier': keys.toggle(command.key); break;
             case 'modifierTap': keys.modifierTap(command.key); break;
-            case 'typingFocus': geometry.typing(lastClick);paint();break;
+            case 'typingFocus': typing.arm(lastClick);break;
+            case 'typingIme': typing.ime(command.visible===true);break;
+            case 'typingExperimental': typing.enable(command.enabled===true);break;
             case 'modifierMode': keys.policy(command.mode); break;
             case 'audio': audioEnabled=command.enabled!==false;audio.mute(audioEnabled&&foreground);break;
             case 'pointerSpeed': pointerSpeed=Number.isFinite(command.value)?Math.max(.5,Math.min(4,command.value)):1;break;
@@ -420,7 +426,7 @@
             case 'cad': release(); [0xFFE3,0xFFE9,0xFFFF].forEach(k=>client.sendKeyEvent(1,k)); [0xFFFF,0xFFE9,0xFFE3].forEach(k=>client.sendKeyEvent(0,k)); break;
             case 'click': {
                 scrolling.cancel();
-                if(!command.right){lastClick={...pointer};geometry.typingTarget=null;}
+                if(!command.right){lastClick={...pointer};typing.click(lastClick);}
                 const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,command.right===true,false,false);
                 s.left=!command.right; client.sendMouseState(s); s.left=s.right=false; client.sendMouseState(s); break;
             }
@@ -436,7 +442,7 @@
             case 'zoom': geometry.zoom(command.factor);paint();setupInput(false);break;
             case 'pan': geometry.pan(-command.x*geometry.vw*.4,-command.y*geometry.vh*.4);paint();break;
             case 'clipboard': clipboard.send(command.text,command.paste); break;
-            case 'disconnect': files.cancel();clipboard.cancel();audio.close();release(); clearTimeout(resizeTimer); clearTimeout(resizeCheck); required=[]; client.disconnect(); break;
+            case 'disconnect': typing.stop();files.cancel();clipboard.cancel();audio.close();release(); clearTimeout(resizeTimer); clearTimeout(resizeCheck); required=[]; client.disconnect(); break;
         }
     };
     setupInput();

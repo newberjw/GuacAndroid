@@ -1,5 +1,7 @@
 # 1.0.5 phone-feedback candidate
 
+Historical report. The subsequent [1.0.6 typing pass](TYPING-FOCUS-1.0.6.md) corrects the typing-view tests and documents limited experimental pixel tracking; the results below remain evidence for 1.0.5 only.
+
 This incremental pass preserves the existing package and signer, dark/teal five-tab UI, stock Apache Guacamole 1.6.0 integration, encrypted account storage and background session model. WebSocket remains the only implemented tunnel. Printing and microphone capture are outside this pass.
 
 ## Behavior and limits

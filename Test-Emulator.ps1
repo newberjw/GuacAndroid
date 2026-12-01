@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [ValidateSet('CaretTypingTest','PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
     [string[]]$Classes=@('PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )
@@ -35,7 +35,7 @@ try {
     if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 33){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.POST_NOTIFICATIONS') | Out-Null}
     # Separate instrumentation processes isolate the application-owned account model and UI caches.
     foreach($class in $Classes){
-        $text=Device @('shell','am','instrument','-w','-r','-e','fixtureBase','https://10.0.2.2:8786/','-e','class',"dev.guacandroid.$class",'dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner') 240
+        $text=Device @('shell','am','instrument','-w','-r','-e','screenshots','false','-e','fixtureBase','https://10.0.2.2:8786/','-e','class',"dev.guacandroid.$class",'dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner') 240
         $text | Set-Content -LiteralPath (Join-Path $output "$class.log")
         if($text -notmatch 'OK \(\d+ tests?\)'){throw "$class failed; inspect app/build/reports/emulator/$class.log"}
         Write-Output "PASS $class"

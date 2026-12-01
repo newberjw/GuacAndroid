@@ -12,10 +12,12 @@ function environment() {
     ctx.devicePixelRatio=2.625;
     ctx.setTimeout=(f,delay)=>{timers.set(++sequence,{f,at:time+delay});return sequence;};
     ctx.clearTimeout=id=>timers.delete(id);
+    ctx.setInterval=(f,delay)=>{const id=++sequence;const repeat=()=>{f();if(timers.has(id))timers.set(id,{f:repeat,at:time+delay,interval:true});};timers.set(id,{f:repeat,at:time+delay,interval:true});return id;};
+    ctx.clearInterval=id=>timers.delete(id);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/guacamole-1.6.0.js'),'utf8'),ctx);
-    for(const name of ['viewport','keys','clipboard','files','audio','scroll','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
-    function advance(ms){time+=ms;for(const [id,t] of timers){if(t.at<=time){timers.delete(id);t.f();}}}
+    for(const name of ['viewport','caret','typing','keys','clipboard','files','audio','scroll','progress'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/session/'+name+'.js'),'utf8'),ctx);
+    function advance(ms){time+=ms;for(const [id,t] of timers){if(t.at<=time){if(!t.interval)timers.delete(id);t.f();}}}
     function element(width=1000,height=800){const handlers={};return {get offsetWidth(){return parseFloat(this.style.width)||width;},get offsetHeight(){return parseFloat(this.style.height)||height;},offsetLeft:0,offsetTop:0,offsetParent:ctx.document.body,style:{},addEventListener(n,f,capture=false){(handlers[n]??=[]).push({f,capture});},dispatch(n,touches){const e={touches,preventDefault(){},stopPropagation(){}};(handlers[n]||[]).slice().sort((a,b)=>Number(b.capture)-Number(a.capture)).forEach(({f})=>f(e));}};}
     return {G:ctx.Guacamole,advance,element,ctx};
 }
@@ -91,6 +93,26 @@ function sessionFixture() {
     ctx.command({type:'configure',automatic:true,width:1280,height:720});advance(400);advance(400);
     return {G,ctx,keys,events,messages,sizes,viewport,stage,advance,client,tunnel,argumentsSent,mouseStates,opens:()=>opens,mouseEvents:()=>mouseEvents};
 }
+
+test('settled IME magnifies and centers the selected area without remote input or reconnect; close restores view',()=>{
+    const f=sessionFixture(),{ctx,viewport,events,advance,messages}=f;
+    ctx.command({type:'click'});const clicks=f.mouseEvents();
+    const before=messages.filter(v=>v.type==='geometry').at(-1);
+    ctx.command({type:'typingFocus'});ctx.command({type:'typingIme',visible:true});
+    viewport.clientHeight=420;events.resize();advance(100);
+    assert.notEqual(messages.filter(v=>v.type==='typingStatus').at(-1)?.state,'anchor','insets must settle');
+    advance(300);
+    const after=messages.filter(v=>v.type==='geometry').at(-1);
+    assert.ok(after.scale>before.scale);assert.ok(Math.abs(after.x+500*after.scale/ctx.devicePixelRatio-500)<.01);assert.ok(Math.abs(after.y+400*after.scale/ctx.devicePixelRatio-210)<.01);
+    assert.equal(messages.filter(v=>v.type==='typingStatus').at(-1).state,'anchor');
+    // One layout release is allowed; typing magnification adds no click/keypress.
+    assert.equal(f.mouseEvents(),clicks+1);assert.equal(f.opens(),1);
+    ctx.command({type:'typingIme',visible:false});viewport.clientHeight=800;events.resize();advance(400);
+    const closed=messages.filter(v=>v.type==='geometry').at(-1);assert.equal(closed.view,'fit');assert.equal(closed.scale,before.scale);
+    ctx.command({type:'typingFocus'});ctx.command({type:'typingIme',visible:true});advance(400);
+    ctx.command({type:'foreground',visible:false});ctx.command({type:'typingIme',visible:false});advance(400);
+    assert.equal(messages.filter(v=>v.type==='geometry').at(-1).view,'fit','background keyboard dismissal is not a deliberate manual view adjustment');
+});
 test('session glue keeps keyboard modifiers across IME resize but releases on mode change and cancellation',()=>{
     const {ctx,keys,events,messages,viewport}=sessionFixture();
     ctx.command({type:'keyDown',key:0xFFE3});

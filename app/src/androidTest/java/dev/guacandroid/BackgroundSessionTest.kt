@@ -57,7 +57,7 @@ class BackgroundSessionTest {
             acks=state().getInt("syncAcks");scenario.onActivity{it.finishAndRemoveTask()};SystemClock.sleep(2500);same("task removed",acks)
             scenario.close();scenario=ActivityScenario.launch(MainActivity::class.java);SystemClock.sleep(1700);same("return after task removal",acks)
             assertEquals("A replacement tunnel was opened",opens,state().getInt("opens"))
-            device.takeScreenshot(File(folder,"retained-session.png"))
+            if(InstrumentationRegistry.getArguments().getString("screenshots")!="false")device.takeScreenshot(File(folder,"retained-session.png"))
             ui{File(folder,"retained-diagnostics.txt").writeText(original.diagnostics())}
             // The notification's real Disconnect pending intent ends only the remote desktop.
             manager.activeNotifications.first{it.id==RemoteSessionService.NOTIFICATION}.notification.actions.first().actionIntent.send()

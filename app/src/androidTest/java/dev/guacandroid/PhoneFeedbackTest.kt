@@ -48,15 +48,16 @@ class PhoneFeedbackTest {
             val clicks=state().getJSONArray("mouse");val clicked=(0 until clicks.length()).map{clicks.getJSONArray(it)}.lastOrNull{it.getInt(2) and 1 != 0}
             assertNotNull("Direct tap did not reach the synthetic remote",clicked);val targetY=clicked!!.getDouble(1)
             ui{controller.keyboard()};waitFor("Keyboard resized viewport"){geometry().getDouble("height")<before.getDouble("height")-80}
+            waitFor("Keyboard settled and click fallback centered"){val g=geometry();kotlin.math.abs(g.getDouble("y")+targetY*g.getDouble("scale")-g.getDouble("height")/2)<1}
             val after=geometry();val y=after.getDouble("y")+targetY*after.getDouble("scale")
-            assertTrue("Clicked typing target lost: synthetic before=$before after=$after projectedY=$y",y>=0&&y<after.getDouble("height"));assertEquals(before.getDouble("scale"),after.getDouble("scale"),0.001)
+            assertEquals("Explicit click fallback must center, not edge-follow",after.getDouble("height")/2,y,1.0);assertTrue("Typing aid must never zoom out",after.getDouble("scale")>=before.getDouble("scale")-0.001)
             post("reset")
             ui{
                 val connection=controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo())
                 connection.commitText("long synthetic text ".repeat(30)+"\nsecond line\nthird line",1)
                 for(key in listOf(0xFF51,0xFF53,0xFF52,0xFF54))controller.command(JSONObject().put("type","key").put("key",key))
             }
-            SystemClock.sleep(500);assertEquals(after.getDouble("y"),geometry().getDouble("y"),0.01)
+            SystemClock.sleep(500) // Moving rendered caret behavior is tested separately, never inferred from sent text.
             ui{controller.command(JSONObject().put("type","pan").put("x",0).put("y",1))};assertTrue(geometry().getDouble("y")<after.getDouble("y"))
             device.pressBack();SystemClock.sleep(500);device.setOrientationLeft();SystemClock.sleep(700);device.setOrientationNatural();SystemClock.sleep(700)
             assertEquals(1,state().getInt("opens"));assertEquals(1,state().getInt("active"))

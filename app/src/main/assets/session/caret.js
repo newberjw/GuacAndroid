@@ -4,13 +4,45 @@
 'use strict';
 class GuacCaret {
     constructor(){this.reset();}
-    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.lastSeen=0;this.state='searching';}
+    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.motion=null;this.previousBars=[];this.lastSeen=0;this.visibleEvidence=false;this.state='searching';}
+    expire(now){if(this.target&&!this.visibleEvidence&&now-this.lastSeen>1400){this.target=null;this.state='lost';}}
     shape(w,h){return w<=4&&h>=8&&h<=48?'bar':w>=4&&w<=28&&h>=8&&h<=40&&w/h<=1.5?'block':w>=4&&w<=28&&h<=3?'underline':null;}
+    bars(gray,w,h,origin){
+        // Constant vertical ink runs, with exposed end caps. Unlike the old
+        // per-row side-contrast rule, an adjacent shorter glyph cannot fragment
+        // the run. Background columns are long or have no contrasting end caps.
+        const found=[];let previousRuns=new Map();
+        const finish=bar=>{if(bar.w<=4)found.push(bar);};
+        for(let x=4;x<w-4;x++){
+            const runs=new Map();let start=0,ink=gray[x];
+            for(let y=1;y<=h;y++)if(y===h||Math.abs(gray[y*w+x]-ink)>24){
+                const height=y-start;
+                if(height>=8&&height<=48){
+                    let caps=0;for(const yy of [start,start+1,y-2,y-1]){
+                        const p=yy*w+x;if(Math.abs(ink-gray[p-4])>65&&Math.abs(ink-gray[p+4])>65)caps++;
+                    }
+                    if(caps>=2){
+                        const key=start+':'+height,prior=previousRuns.get(key);
+                        if(prior&&Math.abs(prior.ink-ink)<=24){prior.w++;runs.set(key,prior);previousRuns.delete(key);}
+                        else runs.set(key,{x:x+origin.x,y:start+origin.y,w:1,h:height,ink,kind:'bar'});
+                    }
+                }
+                start=y;ink=gray[y*w+x];
+            }
+            for(const bar of previousRuns.values())finish(bar);
+            // Count only completed narrow candidates, not discarded wide background
+            // strokes. A column has at most h/8 active runs; work stays bounded.
+            if(found.length>256)return [];
+            previousRuns=runs;
+        }
+        for(const bar of previousRuns.values())finish(bar);
+        return found.length>256?[]:found;
+    }
     sample(image,origin,now) {
         const {width:w,height:h,data}=image,n=w*h;
         if(n>768*384||!w||!h){this.reset();this.state='unavailable';return null;}
         const gray=new Uint8Array(n);for(let p=0,i=0;p<n;p++,i+=4)gray[p]=(data[i]*77+data[i+1]*150+data[i+2]*29)>>8;
-        if(!this.previous||this.previous.length!==n||this.ox!==origin.x||this.oy!==origin.y){this.previous=gray;this.ox=origin.x;this.oy=origin.y;return this.target;}
+        if(!this.previous||this.previous.length!==n||this.ox!==origin.x||this.oy!==origin.y){this.previous=gray;this.previousBars=this.bars(gray,w,h,origin);this.motion=null;this.ox=origin.x;this.oy=origin.y;return this.target;}
         const diff=new Uint8Array(n);let changed=0;
         for(let i=0;i<n;i++)if(Math.abs(gray[i]-this.previous[i])>=35){diff[i]=1;changed++;}
         const components=[];
@@ -28,15 +60,50 @@ class GuacCaret {
         }
         this.hypotheses=this.hypotheses.filter(v=>now-v.last<1600);
         for(const c of components){let v=this.hypotheses.find(v=>Math.abs(v.x-c.x)<=1&&Math.abs(v.y-c.y)<=1&&Math.abs(v.w-c.w)<=1&&Math.abs(v.h-c.h)<=1);
-            if(v){if(now-v.last>=140){v.hits++;v.last=now;}}
-            else this.hypotheses.push({...c,first:now,last:now,hits:1});
+            // Repainting a similarly shaped glyph repeatedly is not a blink.
+            // Require reversal between two coherent stroke/background levels.
+            let from=0,to=0,lo=255,hi=0,oldLo=255,oldHi=0;
+            for(let y=c.y-origin.y;y<c.y-origin.y+c.h;y++)for(let x=c.x-origin.x;x<c.x-origin.x+c.w;x++){
+                const p=y*w+x,a=this.previous[p],b=gray[p];from+=a;to+=b;lo=Math.min(lo,b);hi=Math.max(hi,b);oldLo=Math.min(oldLo,a);oldHi=Math.max(oldHi,a);
+            }
+            if(hi-lo>32||oldHi-oldLo>32){if(v)v.hits=0;continue;}
+            c.coherent=true;
+            from/=c.w*c.h;to/=c.w*c.h;
+            if(v){if(now-v.last>=140){
+                if(Math.abs(v.from-to)<=24&&Math.abs(v.to-from)<=24)v.hits++;
+                else {v.hits=1;v.first=now;}
+                Object.assign(v,{from,to,last:now});
+            }}else this.hypotheses.push({...c,from,to,first:now,last:now,hits:1});
         }
         const blinking=this.hypotheses.filter(v=>v.hits>=3&&now-v.first>=350&&now-v.last<900);
         let candidates=[];
         if(blinking.length===1)candidates=[blinking[0]];
         const old=this.target||(this.model&&now-this.lastSeen<3000?this.model:null);
+        const bars=this.bars(gray,w,h,origin);
+        // Text commonly replaces the old caret's pixels. Compare complete stroke
+        // geometry, not how much old ink was erased: a shorter glyph at the old
+        // position is no longer that caret. Equal-height new stems remain ambiguous.
+        const sameStroke=(a,b)=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&Math.abs(a.h-b.h)<=1&&Math.abs(a.w-b.w)<=1&&Math.abs(a.ink-b.ink)<=24;
+        const removed=this.previousBars.filter(a=>!bars.some(b=>sameStroke(a,b)));
+        const appeared=bars.filter(b=>!this.previousBars.some(a=>sameStroke(a,b)));
+        const links=[];
+        linkSearch:for(const a of removed)for(const b of appeared){
+            if(Math.abs(a.h-b.h)<=1&&Math.abs(a.w-b.w)<=1&&Math.abs(a.ink-b.ink)<=24&&Math.abs(a.x-b.x)<600&&Math.abs(a.y-b.y)<100)links.push({a,b});
+            if(links.length>1)break linkSearch; // Only uniqueness matters.
+        }
+        let moving=null;
+        if(links.length===1){const {a,b}=links[0];
+            const same=p=>p&&Math.abs(p.x-a.x)<=1&&Math.abs(p.y-a.y)<=1&&Math.abs(p.h-a.h)<=1;
+            const hits=same(this.motion?.bar)?this.motion.hits+1:1;
+            this.motion={bar:b,hits,at:now};
+            // Initial acquisition needs two successive actual disappear/appear
+            // transitions. An established bar can use one. No direction preference,
+            // character count or choosing between equal-height new stems.
+            if(hits>=2||same(old))moving=b;
+        }else if(links.length>1||!this.motion||now-this.motion.at>700)this.motion=null;
         let visibleBar=false;
-        if(old?.kind==='bar'&&this.model){
+        if(moving){candidates=[moving];visibleBar=true;}
+        else if(old?.kind==='bar'&&this.model){
             // Find a full-height, high-contrast bar that actually changed or remains at the
             // confirmed location. No character counts, mouse images or hidden fixture hints.
             const bars=[],th=this.model.h;
@@ -61,7 +128,7 @@ class GuacCaret {
         // A repaint that is neither the established blink nor a unique visible bar
         // invalidates old coordinates immediately. Do not label a stale click/caret
         // as tracking while waiting for another blink cycle to acquire a new target.
-        const oldBlink=old&&components.some(c=>Math.abs(c.x-old.x)<=1&&Math.abs(c.y-old.y)<=1&&Math.abs(c.w-old.w)<=1&&Math.abs(c.h-old.h)<=1);
+        const oldBlink=old&&components.some(c=>c.coherent&&Math.abs(c.x-old.x)<=1&&Math.abs(c.y-old.y)<=1&&Math.abs(c.w-old.w)<=1&&Math.abs(c.h-old.h)<=1);
         if(old&&changed&&!visibleBar&&!oldBlink){candidates=[];this.target=null;this.state='lost';this.hypotheses=[];}
         if(blinking.length>1){candidates=[];this.state='ambiguous';}
         if(candidates.length===1){
@@ -70,19 +137,30 @@ class GuacCaret {
             this.target={...next};this.lastSeen=now;this.state='tracking';
             const x=Math.max(3,Math.min(w-4,Math.floor(next.x-origin.x+next.w/2))),y=Math.max(0,Math.min(h-1,Math.floor(next.y-origin.y+next.h/2))),p=y*w+x;
             const contrast=(a)=>Math.max(Math.abs(a[p]-a[p-3]),Math.abs(a[p]-a[p+3]));
-            const ink=visibleBar?this.model.ink:(contrast(gray)>contrast(this.previous)?gray[p]:this.previous[p]);
+            const ink=moving?moving.ink:visibleBar?this.model.ink:(contrast(gray)>contrast(this.previous)?gray[p]:this.previous[p]);
             this.model={...next,ink};
         }
         else if(now-this.lastSeen>1400){this.target=null;this.state=blinking.length>1?'ambiguous':'lost';}
         // During a broad repaint/scroll, old coordinates are not a confirmed moving caret.
         if(changed>=12000&&!visibleBar){this.target=null;this.hypotheses=[];this.state='lost';}
-        this.previous=gray;return this.target;
+        this.visibleEvidence=!!this.target&&bars.some(b=>Math.abs(b.x-this.target.x)<=1&&Math.abs(b.y-this.target.y)<=1&&Math.abs(b.h-this.target.h)<=1);
+        this.previousBars=bars;this.previous=gray;return this.target;
     }
 }
 /* Compose a small ROI of visible layers, including clipping, transforms and alpha.
  * The local mouse cursor is a separate sibling and is deliberately excluded. */
 GuacCaret.capture=function(display,roi,canvas) {
-    canvas.width=roi.w;canvas.height=roi.h;
+    const root=display.getDefaultLayer();
+    if(root.alpha===255&&!(root.x||root.y)&&!Object.keys(root.children).length
+        &&root.matrix.every((v,i)=>v===[1,0,0,1,0,0][i])
+        &&roi.x>=0&&roi.y>=0&&roi.x+roi.w<=root.width&&roi.y+roi.h<=root.height){
+        // The untransformed single-layer image already IS the composite. Read it
+        // directly; copying a large backing canvas through another surface adds
+        // GPU readback/copy cost without changing a pixel. Never include cursor.
+        return root.getCanvas().getContext('2d').getImageData(roi.x,roi.y,roi.w,roi.h);
+    }
+    if(canvas.width!==roi.w)canvas.width=roi.w;
+    if(canvas.height!==roi.h)canvas.height=roi.h;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.clearRect(0,0,roi.w,roi.h);ctx.save();ctx.translate(-roi.x,-roi.y);
     let count=0;
     function draw(layer,depth){
@@ -96,7 +174,7 @@ GuacCaret.capture=function(display,roi,canvas) {
         const children=Object.values(layer.children).sort((a,b)=>a.z-b.z||((a.getElement().compareDocumentPosition(b.getElement())&4)?-1:1));
         children.forEach(c=>draw(c,depth+1));ctx.restore();
     }
-    try{draw(display.getDefaultLayer(),0);}finally{ctx.restore();}
+    try{draw(root,0);}finally{ctx.restore();}
     return ctx.getImageData(0,0,roi.w,roi.h);
 };
 globalThis.GuacCaret=GuacCaret;

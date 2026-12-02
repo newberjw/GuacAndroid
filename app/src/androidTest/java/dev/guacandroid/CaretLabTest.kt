@@ -15,6 +15,9 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.net.URL
 
 /** Real stock VNC pixels. No screenshots, text or pixel buffers leave WebView memory. */
 class CaretLabTest {
@@ -66,6 +69,8 @@ class CaretLabTest {
         device.setOrientationNatural();val scenario=ActivityScenario.launch(MainActivity::class.java);lateinit var model:AppModel
         val profile=ServerProfile("caret-stock-lab","Disposable caret lab","https://10.0.2.2:18786/guacamole/","labuser")
         val results=mutableListOf<String>()
+        var measuring=false
+        val referenceRunning=AtomicBoolean(false);val referenceFetches=AtomicInteger(0);var referenceThread:Thread?=null
         try{
             scenario.onActivity{model=it.model;model.logout();model.select(profile)}
             waitFor("Lab discovery"){model.gateState=="none"};ui{model.login(profile.username,File(context.getExternalFilesDir(null),"stock-account").readText().trim())}
@@ -84,7 +89,57 @@ class CaretLabTest {
             val x=args.getString("clickX")?.toInt()?:200;val y=args.getString("clickY")?.toInt()?:100
             js("""(()=>{const t=window.__typing,g=t.geometry,p=document.querySelector('.input-plane'),r=p.getBoundingClientRect();const x=g.x+$x*g.scale,y=g.y+$y*g.scale;for(const type of ['mousemove','mousedown','mouseup'])p.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,button:0,buttons:type==='mousedown'?1:0}));return JSON.stringify({ok:true});})()""")
             if(application=="browser"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(108);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
+            if(application=="textarea"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(97);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
             ui{controller.command(JSONObject().put("type","typingExperimental").put("enabled",true));controller.keyboard()}
+            if(args.getString("measurement")=="true"){
+                js("window.__probeMode='${args.getString("sampleMode")?:"full"}';JSON.stringify({ok:true})")
+                js(instrument.context.assets.open("caret-measurement.js").bufferedReader().use{it.readText()})
+                measuring=true
+                if(args.getString("geckoReference")=="true"){
+                    referenceRunning.set(true);referenceThread=Thread{
+                        while(referenceRunning.get()){
+                            runCatching{
+                                val response=URL("https://10.0.2.2:8786/reference").openConnection().apply{connectTimeout=1000;readTimeout=1000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
+                                check(!response.getBoolean("failed"));val refs=response.getJSONArray("points")
+                                if(refs.length()>0){ui{controller.web.evaluateJavascript("window.__probe?.reference($refs)",null)};referenceFetches.incrementAndGet()}
+                            }
+                            SystemClock.sleep(100)
+                        }
+                    }.also{it.isDaemon=true;it.start()}
+                }
+                if(args.getString("immediate")!="true")SystemClock.sleep(2500)
+                js("window.__probe.phase('typing');JSON.stringify({ok:true})")
+                val delay=args.getString("keyDelay")?.toLong()?:110L
+                for(ch in "Width, iii WWW 12. ".repeat(7)){
+                    ui{controller.web.evaluateJavascript("window.__probe.input()",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)}
+                    SystemClock.sleep(delay)
+                }
+                if(args.getString("extended")=="true"){
+                    js("window.__probe.phase('editing');JSON.stringify({ok:true})")
+                    for(k in listOf(0xFF08,0xFF08,0xFF51,0xFF51,0xFF50,0xFF57,0xFF52,0xFF54)) {key(k);SystemClock.sleep(180)}
+                    if(application=="textarea"){key(0xFF0D);SystemClock.sleep(180)}
+                    js("window.__probe.phase('manual');JSON.stringify({ok:true})");results+="manual "+navigation()
+                    ui{controller.command(JSONObject().put("type","pan").put("x",1).put("y",0))};SystemClock.sleep(200)
+                    js("window.__probe.phase('resumed');JSON.stringify({ok:true})")
+                    for(ch in "Resumed, Wi. ".repeat(3)){ui{controller.web.evaluateJavascript("window.__probe.input()",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
+                    if(application=="textarea"){
+                        ui{controller.command("fit")};remoteClick(100,580);SystemClock.sleep(500)
+                        js("window.__probe.phase('second-field');JSON.stringify({ok:true})")
+                        for(ch in "Dark field, WWW iii. ".repeat(4)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
+                    }
+                    ui{controller.hideKeyboard()};waitFor("Keyboard close during extended assessment"){js("JSON.stringify({state:window.__typing.state})").getString("state")=="closed"}
+                    ui{controller.keyboard()};SystemClock.sleep(700);js("window.__probe.phase('reopened');JSON.stringify({ok:true})");key(0xFF50);SystemClock.sleep(700);key(0xFF57);SystemClock.sleep(700)
+                    device.setOrientationLeft();SystemClock.sleep(700);device.setOrientationNatural();SystemClock.sleep(700)
+                    js("window.__probe.phase('rotated');JSON.stringify({ok:true})");key(0xFF51);SystemClock.sleep(700)
+                }
+                js("window.__probe.phase('settled');JSON.stringify({ok:true})");SystemClock.sleep(2000)
+                referenceRunning.set(false);referenceThread?.join(2500)
+                val measured=js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get())
+                measuring=false
+                results+="measurement "+measured
+                if(args.getString("geckoReference")=="true")assertTrue("Independent reference unavailable",referenceFetches.get()>10)
+                return
+            }
             SystemClock.sleep(4000);results+="opening "+measure("$application opening")
             if(args.getString("continuous")=="true")results+="continuous "+continuous(application)
             text("caret sample ");SystemClock.sleep(700);results+="text "+measure("$application text")
@@ -103,6 +158,8 @@ class CaretLabTest {
             ui{controller.hideKeyboard()};SystemClock.sleep(800);assertEquals("closed",js("JSON.stringify({state:window.__typing.state})").getString("state"))
             ui{model.live.disconnect()};waitFor("Authenticated Connections"){model.remote==null&&!model.remoteClosing};assertNotNull(model.session)
         }finally{
+            referenceRunning.set(false);referenceThread?.join(2500)
+            if(measuring)runCatching{results+="measurement "+js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get())}
             // Sanitized numeric measurements only. Never save a rendered frame or text.
             File(context.getExternalFilesDir(null),"caret-results-$application.txt").writeText(results.joinToString("\n"))
             ui{model.logout()};scenario.close();device.unfreezeRotation()

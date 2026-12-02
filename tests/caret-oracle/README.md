@@ -5,3 +5,55 @@ These files belong only to a disposable Firefox profile in the authorized lab. `
 `Test-CaretLab.ps1 -Continuous` enables a test-only WebView oracle during individual native IME commits. It samples composed display pixels in memory, identifies a unique magenta vertical bar, and records only counts and center-error aggregates. The production detector receives no oracle parameters or results. Missing/ambiguous samples are unavailable, not successes. After entry, a separate temporal oracle measures settled blinking pixels.
 
 The assessment deliberately reports failed tracking rather than making its runner's completion equivalent to feature acceptance. See `docs/TYPING-NAVIGATION-1.0.7.md`. The oracle and altered caret color impose test limitations; retain ordinary-theme and physical-phone verification separately. Never use these profile changes or fixtures on production services, and never save captured pixels or typed text in reports.
+
+## Frame-aligned reference (December 2)
+
+The strict-color method above is historical. Lossy WebP updates can change the real
+caret's RGB values; absence from that mask does not establish absence from the stream.
+The current `-Measurement -GeckoReference` path independently queries Gecko's actual
+selection offset and `QUERY_CARET_RECT`. It does not estimate position from typed
+characters or pass coordinates into `GuacCaret` / `GuacTyping`.
+
+`firefox-reference.py` uses the disposable browser's built-in Marionette test API.
+`x11_reference.py` reads a tiny source-image region through the owned container's
+existing X11 Unix socket. No browser/desktop pixels or entered text are written to
+disk or exported from the lab. Only transient coordinates/visibility and aggregate
+counters reach the test-only loopback TLS bridge. The established ReleaseCheck lab
+CA is used normally; production trust is unchanged.
+
+Use only the existing isolated `GuacAndroidLab` target. Launch its disposable Firefox
+profile with `--marionette` and `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`; this permission is
+solely for the reference browser, never a user's browser. No Marionette port is
+published from the container. Python runs in the existing private WSL distro; no
+packages, extensions or companion services are installed in the target. The bridge
+derives this checkout's WSL path, binds Windows loopback port 8786, and exits on the
+runner's cleanup signal or its bounded timeout. It must not run alongside the separate
+protocol fixture that uses the same port.
+
+Example from the source directory after focusing the disposable Firefox window:
+
+```powershell
+. .\Test-CaretLab.ps1 -Application browser -ViewMode fill -ClickX 250 -ClickY 84 `
+  -Measurement -GeckoReference -Ordinary -SampleMode roi -Immediate -Tag caret-review
+```
+
+For the existing native `fields.html`, use `-Application textarea -ClickX 100 -ClickY 170`
+and `-SampleMode full`. `-Extended` additionally exercises editing, manual navigation,
+resumed entry, the second field, keyboard reopening and rotation. Only disposable field
+contents are cleared for a repeatable initial state. `-KeyDelay 35` requests fast typing;
+actual input and sample intervals are measured, not assumed. `-Automatic` preserves the
+application's existing automatic sizing behavior. Use a unique `-Tag` for each run.
+
+The test uses the source kernel's monotonic timestamp, also used by guacd's sync
+instructions. A source query on either side of a frame must agree on the actual caret
+rectangle; changing geometry, timing gaps or absent matching source/rendered strokes
+are inconclusive. Results separately count completed-frame, delayed, timer and
+tracker-triggered observations. The last group measures rendered-frame-to-centering
+time only for independently measurable successful updates; it excludes acquisition
+and loss and must never be presented as overall acceptance.
+
+`-Measurement -SampleMode none` disables reference image scans. Compare it with the
+measured run: reference readback itself can change GPU synchronization and production
+tick cost. Timings are WebView thread occupancy on this emulator, not a physical-phone
+battery/CPU benchmark. No screenshot, video or typed-text evidence is saved. Numeric
+reports go to ignored `app/build/reports/caret/`; missing measurements are not successes.

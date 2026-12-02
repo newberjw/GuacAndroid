@@ -1,7 +1,36 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const Caret=require('../app/src/main/assets/session/caret.js'),View=require('../app/src/main/assets/session/viewport.js');
-function frame(rects=[]){const w=400,h=160,data=new Uint8ClampedArray(w*h*4);data.fill(255);for(const r of rects)for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++){const i=(y*w+x)*4;data[i]=data[i+1]=data[i+2]=0;}return{width:w,height:h,data};}
+function frame(rects=[]){const w=400,h=160,data=new Uint8ClampedArray(w*h*4);data.fill(255);for(const r of rects)for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++){const i=(y*w+x)*4;data[i]=data[i+1]=data[i+2]=r.ink??0;}return{width:w,height:h,data};}
 function acquire(d,r){for(let i=0;i<7;i++)d.sample(frame(i%2?[r]:[]),{x:0,y:0},i*400);assert.equal(d.state,'tracking');}
+
+test('immediate moving bar acquires without stationary blink cycles',()=>{
+ const d=new Caret();let tracked=0;
+ for(let i=0;i<25;i++){
+  const r={x:30+i*10,y:30,w:2,h:18},found=d.sample(frame([r]),{x:0,y:0},i*120);
+  if(d.state==='tracking'){assert.equal(found.x,r.x);tracked++;}
+ }
+ assert.ok(tracked>=20,`Only ${tracked}/25 moving samples tracked`);
+});
+
+test('a separate equal-height glyph stem is ambiguous, not automatically the rightmost caret',()=>{
+ for(const caretX of [110,140]){
+  const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
+  const found=d.sample(frame([{x:110,y:30,w:2,h:18},{x:140,y:30,w:2,h:18}]),{x:0,y:0},2520);
+  // The two possible applications produce identical pixels with opposite answers.
+  // The detector cannot be given caretX. Safe ambiguity is the required behavior.
+  assert.notEqual(d.state,'tracking');assert.equal(found,null);
+ }
+});
+test('typing can replace the old caret pixels with a shorter newly drawn glyph',()=>{
+ const d=new Caret();let tracked=0;
+ for(let i=0;i<25;i++){
+  const rects=[];for(let j=0;j<i;j++)rects.push({x:30+j*10,y:33,w:2,h:14});
+  rects.push({x:30+i*10,y:30,w:2,h:22});
+  const found=d.sample(frame(rects),{x:0,y:0},i*120);
+  if(d.state==='tracking'){assert.equal(found.x,30+i*10);tracked++;}
+ }
+ assert.ok(tracked>=20,`Only ${tracked}/25 replacement samples tracked`);
+});
 test('pixel-only acquisition and moving bar centering without character-count or mouse input',()=>{
  const d=new Caret(),r={x:80,y:30,w:2,h:18};acquire(d,r);const v=new View();v.resize(1920,1080,400,330,3);v.beginTyping();
  for(const [i,p] of [{x:125,y:30},{x:200,y:30},{x:12,y:55},{x:100,y:55}].entries()){
@@ -18,6 +47,15 @@ test('multiple blinking objects are ambiguous; no-caret and expired target never
 test('a caret-shaped animation is indistinguishable: documented reason to keep detector opt-in',()=>{
  const animation=new Caret();acquire(animation,{x:80,y:30,w:2,h:18});assert.equal(animation.state,'tracking');
 });
+test('repeated brightness repaints at the same rectangle are not alternating caret blinks',()=>{
+ const d=new Caret();for(let i=0;i<6;i++)d.sample(frame([{x:80,y:30,w:2,h:18,ink:i*45}]),{x:0,y:0},i*400);
+ assert.notEqual(d.state,'tracking');assert.equal(d.target,null);
+});
+test('a disappearance expires without repeated sampling of the same display revision',()=>{
+ const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
+ d.sample(frame(),{x:0,y:0},2700);d.expire(4500);
+ assert.equal(d.target,null);assert.equal(d.state,'lost');
+});
 test('a new glyph touching the moving caret must not fragment its full-height stroke',()=>{
  const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
  // Fourteen-pixel glyph ink touches the eighteen-pixel caret. The temporal
@@ -33,4 +71,9 @@ test('bounded compositor includes nested visible layers and transforms, excludes
  const display={getDefaultLayer:()=>root,getCursorLayer:()=>cursor},canvas={getContext:()=>ctx};
  Caret.capture(display,{x:0,y:0,w:100,h:100},canvas);assert.deepEqual(drawn,['root','child']);assert.deepEqual(matrices[1],child.matrix);assert.equal(clips.length,2);
  root.alpha=128;assert.throws(()=>Caret.capture(display,{x:0,y:0,w:100,h:100},canvas),/Translucent group/);
+});
+test('a plain root layer needs no intermediate copy; reads stay inside its visible bounds',()=>{
+ const data=frame(),calls=[],root={width:400,height:160,x:0,y:0,alpha:255,children:{},matrix:[1,0,0,1,0,0],getCanvas:()=>({getContext:()=>({getImageData(...args){calls.push(args);return data;}})})};
+ const result=Caret.capture({getDefaultLayer:()=>root},{x:20,y:30,w:80,h:40},{getContext(){throw Error('Unexpected intermediate copy');}});
+ assert.equal(result,data);assert.deepEqual(calls,[[20,30,80,40]]);
 });

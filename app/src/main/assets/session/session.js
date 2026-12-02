@@ -79,6 +79,7 @@
     client.onsync=()=>{const ticket=progress.epoch;display.flush(()=>{
         const wasReady=progress.rendered;
         progress.frame(ticket,display.getWidth(),display.getHeight());
+        typing.frame();
         if(!wasReady && progress.rendered)queueSize();
     });};
     client.onstatechange = state => {

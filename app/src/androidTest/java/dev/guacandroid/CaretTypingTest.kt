@@ -33,7 +33,7 @@ class CaretTypingTest {
             js("""(()=>{const original=GuacTyping.prototype.tick;GuacTyping.prototype.tick=function(){window.__typing=this;return original.call(this);};return JSON.stringify({ok:true});})()""")
             SystemClock.sleep(200)
             // Only the independent renderer sees these known image coordinates.
-            js("""(()=>{window.__image={x:80,y:60,on:false};window.__draw=()=>{const t=window.__typing,c=t.display.getDefaultLayer().getCanvas(),x=c.getContext('2d'),p=window.__image;x.fillStyle='white';x.fillRect(0,0,c.width,c.height);if(p.on){x.fillStyle='black';x.fillRect(p.x,p.y,2,18);}};window.__blink=setInterval(()=>{window.__image.on=!window.__image.on;window.__draw();},350);return JSON.stringify({ok:true});})()""")
+            js("""(()=>{window.__image={x:80,y:60,on:false};window.__draw=()=>{const t=window.__typing,c=t.display.getDefaultLayer().getCanvas(),x=c.getContext('2d'),p=window.__image;x.fillStyle='white';x.fillRect(0,0,c.width,c.height);if(p.on){x.fillStyle='black';x.fillRect(p.x,p.y,2,18);}t.frame();};window.__blink=setInterval(()=>{window.__image.on=!window.__image.on;window.__draw();},350);return JSON.stringify({ok:true});})()""")
             for((i,mode) in listOf("fit","fill","one","custom").withIndex()){
                 ui{controller.command(if(mode=="custom")"fill" else mode);if(mode=="custom")controller.command(JSONObject().put("type","zoom").put("factor",4))}
                 val before=metrics().getDouble("scale")

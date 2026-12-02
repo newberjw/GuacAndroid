@@ -6,6 +6,13 @@ class GuacTyping {
         this.canvas=document.createElement('canvas');this.experimental=false;this.visible=false;this.anchor=null;
         this.timer=setInterval(()=>this.tick(),120);this.status('closed');
     }
+    frame(){
+        if(this.stopped)return;
+        this.revision=(this.revision||0)+1;
+        if(!this.armed||!this.visible||!this.experimental)return;
+        if(this.frameTask!=null)return;
+        this.frameTask=setTimeout(()=>{this.frameTask=null;this.tick();},Math.max(0,33-(performance.now()-(this.sampleTime||0))));
+    }
     status(state){if(this.state!==state){this.state=state;this.notify(state,this.experimental);}}
     arm(point){
         const g=this.geometry;
@@ -26,10 +33,10 @@ class GuacTyping {
         this.pendingCenter=false;
     }
     enable(value){this.experimental=value;this.clear();this.notify(this.state,value);if(this.visible)this.arm(this.anchor);}
-    clear(){this.detector.reset();this.canvas.width=this.canvas.height=0;}
+    clear(){this.detector.reset();this.sampled=-1;this.canvas.width=this.canvas.height=0;}
     pause(){if(!this.geometry.typingSession)return;this.geometry.typingManual=true;this.geometry.typingPoint=null;this.clear();this.status('paused');}
     close(){this.armed=false;this.clear();this.geometry.endTyping();this.paint();this.status('closed');}
-    stop(){clearInterval(this.timer);this.detector.reset();this.canvas.width=this.canvas.height=0;}
+    stop(){this.stopped=true;clearInterval(this.timer);clearTimeout(this.frameTask);this.detector.reset();this.canvas.width=this.canvas.height=0;}
     tick(){
         if(!this.armed||performance.now()<this.settled)return;
         if(!this.visible){if(this.wasVisible){this.wasVisible=false;this.close();}return;}
@@ -41,6 +48,11 @@ class GuacTyping {
         if(!this.anchor){this.status('no-target');return;}
         if(!this.zoomed){g.centerTyping(this.anchor,18,true);this.zoomed=true;this.paint();}
         if(!this.experimental){if(this.pendingCenter){g.centerTyping(this.anchor);this.paintIfChanged();this.pendingCenter=false;}this.status('anchor');return;}
+        // Analyze completed display revisions, not repeated snapshots of the same
+        // image. Coalesce high frame rates to a bounded 30 samples/second.
+        const revision=this.revision||0;
+        if(this.sampled===revision||performance.now()-(this.sampleTime||0)<33){this.detector.expire(performance.now());this.status(this.detector.state);return;}
+        this.sampled=revision;this.sampleTime=performance.now();
         const p=this.detector.target||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(384,g.h);
         // Keep sampling origin fixed while a candidate remains in this region. Moving the
         // viewport does not move the remote pixels and cannot create a false blink.

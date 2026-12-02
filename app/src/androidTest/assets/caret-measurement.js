@@ -1,0 +1,82 @@
+/* TEST ONLY. Never bundled in the application; no pixels/text are exported. */
+(() => {
+    const t=window.__typing,d=t.display,canvas=document.createElement('canvas');
+    const out={phase:'idle',groups:{},ticks:{n:0,total:0,max:0},inputs:{n:0,totalInterval:0,maxInterval:0},frameIntervals:{n:0,total:0,max:0}};
+    let lastInput=0,lastFrame=0,active=true,references=[],pending=[],remoteStamp=0,cached=null;
+    function aligned(){
+        const latest=references.at(-1)?.mono||0;
+        pending=pending.filter(p=>{
+            if(latest<p.stamp+15){if(performance.now()-p.now<700)return true;p.s.referenceTimeout=(p.s.referenceTimeout||0)+1;return false;}
+            const before=references.filter(r=>r.mono<=p.stamp).at(-1),after=references.find(r=>r.mono>=p.stamp+5);
+            const group=references.filter(r=>before&&after&&r.mono>=before.mono&&r.mono<=after.mono);
+            const stable=before&&after&&p.stamp-before.mono<30&&after.mono-p.stamp<30&&group.every(r=>r.x===before.x&&r.y===before.y&&r.h===before.h&&r.w===before.w&&r.uncertainty<20);
+            if(!stable){p.s.referenceTransition=(p.s.referenceTransition||0)+1;return false;}
+            const r=before,a=p.image.data,w=p.image.width,h=p.image.height;
+            if(!group.every(r=>r.sourceColorVisible)){p.s.referenceSourceAbsent=(p.s.referenceSourceAbsent||0)+1;return false;}
+            if(r.x<4||r.y<0||r.x+r.w+4>=w||r.y+r.h>=h){p.s.referenceOutside=(p.s.referenceOutside||0)+1;return false;}
+            let rows=0,strict=0;
+            for(let y=Math.floor(r.y);y<r.y+r.h;y++){let on=false;for(let x=Math.floor(r.x)-1;x<r.x+r.w+1;x++){const i=(y*w+x)*4,gray=k=>(a[k]*77+a[k+1]*150+a[k+2]*29)>>8;if(r.colored?Math.min(a[i]-a[i+1],a[i+2]-a[i+1])>20:Math.max(Math.abs(gray(i)-gray(i-12)),Math.abs(gray(i)-gray(i+12)))>45)on=true;if(a[i]>180&&a[i+1]<80&&a[i+2]>180)strict++;}if(on)rows++;}
+            if(rows<r.h*.65){p.s.referenceRenderAbsent=(p.s.referenceRenderAbsent||0)+1;return false;}
+            const rw=Math.ceil(r.w)+20,rh=Math.ceil(r.h)+10,ox=Math.floor(r.x)-10,oy=Math.floor(r.y)-5,gray=new Uint8Array(rw*rh);
+            for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=((oy+y)*w+ox+x)*4;gray[y*rw+x]=(a[i]*77+a[i+1]*150+a[i+2]*29)>>8;}
+            const bars=t.detector.bars(gray,rw,rh,{x:ox,y:oy});
+            const recognized=bars.some(b=>Math.abs(b.x+b.w/2-r.x-r.w/2)<=2&&Math.abs(b.y-r.y)<=2&&Math.abs(b.h-r.h)<=2);
+            p.s.strokeRecognized=(p.s.strokeRecognized||0)+(recognized?1:0);
+            p.s.strokeHeights??={};for(const b of bars)if(Math.abs(b.x+b.w/2-r.x-r.w/2)<=2)p.s.strokeHeights[b.h]=(p.s.strokeHeights[b.h]||0)+1;
+            if(p.roi&&(r.x<p.roi.x||r.y<p.roi.y||r.x+r.w>p.roi.x+p.roi.w||r.y+r.h>p.roi.y+p.roi.h))p.s.outsideSearch=(p.s.outsideSearch||0)+1;
+            const g=p.g,x=g.x+(r.x+r.w/2)*g.scale,y=g.y+(r.y+r.h/2)*g.scale,e=Math.hypot(x-g.vw/2,y-g.vh/2),s=p.s;
+            s.referenceMatched=(s.referenceMatched||0)+1;s.referenceCentered=(s.referenceCentered||0)+(e<=2?1:0);s.referenceOffscreen=(s.referenceOffscreen||0)+(x<0||x>g.vw||y<0||y>g.vh?1:0);s.referenceMaxError=Math.max(s.referenceMaxError||0,e);s.referenceErrors??=[];s.referenceErrors.push(e);
+            if(r.colored&&strict<r.h*.65)s.referenceColorDistorted=(s.referenceColorDistorted||0)+1;
+            const position=r.x+','+r.y;
+            if(s.lastPosition!==position){s.measuredMoves=(s.measuredMoves||0)+1;s.centeredMoves=(s.centeredMoves||0)+(e<=2?1:0);s.lastPosition=position;}
+            if(e<=2&&s.firstCenteredMs==null)s.firstCenteredMs=p.now-s.started;
+            if(e<=2){s.renderToCenteredMs??=[];s.renderToCenteredMs.push(p.renderAge);}
+            if(p.target){const error=Math.hypot(p.target.x+p.target.w/2-r.x-r.w/2,p.target.y+p.target.h/2-r.y-r.h/2);s.targetErrorMax=Math.max(s.targetErrorMax||0,error);if(error>4)s.targetMismatch=(s.targetMismatch||0)+1;}
+            if(p.state==='tracking'&&e>8)s.trackingOffCenter=(s.trackingOffCenter||0)+1;
+            return false;
+        });
+    }
+    const tick=GuacTyping.prototype.tick,flush=d.flush,drawStream=d.drawStream,detect=GuacCaret.prototype.sample,findBars=GuacCaret.prototype.bars;
+    out.barCounts={};
+    GuacCaret.prototype.bars=function(...args){const value=findBars.apply(this,args);if(args[1]>400){out.barCounts[value.length]=(out.barCounts[value.length]||0)+1;}return value;};
+    out.analysis={n:0,total:0,max:0};out.states={loss:0,tracking:0};
+    GuacCaret.prototype.sample=function(...args){const start=performance.now(),prior=this.state;try{return detect.apply(this,args);}finally{const cost=performance.now()-start;out.analysis.n++;out.analysis.total+=cost;out.analysis.max=Math.max(out.analysis.max,cost);if(prior!==this.state){if(this.state==='tracking')out.states.tracking++;if(prior==='tracking')out.states.loss++;}}};
+    out.formats={};d.drawStream=function(layer,x,y,stream,mime){out.formats[mime]=(out.formats[mime]||0)+1;return drawStream.apply(this,arguments);};
+    GuacTyping.prototype.tick=function(...args){const start=performance.now(),g=this.geometry,before=g.x+','+g.y+','+g.scale;try{return tick.apply(this,args);}finally{const cost=performance.now()-start;out.ticks.n++;out.ticks.total+=cost;out.ticks.max=Math.max(out.ticks.max,cost);if(this.state==='tracking'&&before!==g.x+','+g.y+','+g.scale)sample('tracker');}};
+    function sample(source){
+        if(!active||window.__probeMode==='none')return;
+        const now=performance.now(),key=out.phase+'-'+source;
+        const s=out.groups[key]??={started:now,n:0,intervalTotal:0,intervalMax:0,captureTotal:0,captureMax:0,scanTotal:0,scanMax:0,noColor:0,fragmented:0,ambiguous:0,visible:0,centered:0,offscreen:0,maxError:0,tracking:0,colorPixelMax:0,maxColoredHeight:0,maxColoredWidth:0};
+        if(s.last){s.intervalTotal+=now-s.last;s.intervalMax=Math.max(s.intervalMax,now-s.last);}s.last=now;s.n++;
+        const w=d.getWidth(),h=window.__probeMode==='roi'?Math.min(d.getHeight(),230):d.getHeight();
+        // A completed revision is immutable until the next flush. Reuse its RAM
+        // image for delayed/timer geometry checks instead of three GPU readbacks.
+        if(!cached||cached.stamp!==remoteStamp){cached={stamp:remoteStamp,image:GuacCaret.capture(d,{x:0,y:0,w,h},canvas)};s.readbacks=(s.readbacks||0)+1;}
+        const image=cached.image,captured=performance.now(),a=image.data;
+        // Independent color components, row-major scan. The production tracker
+        // receives neither this mask nor its results or test color.
+        const points=[];let x0=w,y0=h,x1=-1,y1=-1,loose=0;
+        for(let i=0;i<a.length;i+=4)if(a[i]-a[i+1]>20&&a[i+2]-a[i+1]>20&&a[i+3]>200)loose++;
+        if(loose)s.loosePresent=(s.loosePresent||0)+1;s.loosePixelMax=Math.max(s.loosePixelMax||0,loose);
+        for(let i=0;i<a.length;i+=4)if(a[i]>180&&a[i+1]<80&&a[i+2]>180&&a[i+3]>200){
+            const p=i/4,x=p%w,y=(p/w)|0;points.push(p);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        }
+        s.colorPixelMax=Math.max(s.colorPixelMax,points.length);s.maxColoredHeight=Math.max(s.maxColoredHeight,y1-y0+1);s.maxColoredWidth=Math.max(s.maxColoredWidth,x1-x0+1);
+        const mask=new Set(points),bars=[];
+        if(mask.size<=4096)for(const p of points){if(!mask.delete(p))continue;const queue=[p];let lx=w,ly=h,rx=-1,ry=-1;
+            for(let j=0;j<queue.length;j++){const q=queue[j],x=q%w,y=(q/w)|0;lx=Math.min(lx,x);rx=Math.max(rx,x);ly=Math.min(ly,y);ry=Math.max(ry,y);
+                for(const n of [x?q-1:-1,x+1<w?q+1:-1,q-w,q+w])if(mask.delete(n))queue.push(n);
+            }
+            if(rx-lx<4&&ry-ly>=7&&ry-ly<48)bars.push({x:(lx+rx+1)/2,y:(ly+ry+1)/2});
+        }
+        if(!points.length)s.noColor++;else if(!bars.length)s.fragmented++;else if(bars.length>1)s.ambiguous++;
+        if(bars.length===1){s.visible++;const g=t.geometry,b=bars[0],x=g.x+b.x*g.scale,y=g.y+b.y*g.scale,e=Math.hypot(x-g.vw/2,y-g.vh/2);s.maxError=Math.max(s.maxError,e);if(e<=2)s.centered++;if(x<0||x>g.vw||y<0||y>g.vh)s.offscreen++;}
+        const g=t.geometry;pending.push({image,stamp:remoteStamp,now,renderAge:now-lastFrame,s,state:t.state,target:t.detector.target&&{...t.detector.target},roi:t.roi&&{...t.roi},g:{x:g.x,y:g.y,scale:g.scale,vw:g.vw,vh:g.vh}});if(pending.length>24){const p=pending.shift();p.s.referenceOverflow=(p.s.referenceOverflow||0)+1;}aligned();
+        if(t.state==='tracking')s.tracking++;
+        const capture=captured-now,scan=performance.now()-captured;s.captureTotal+=capture;s.captureMax=Math.max(s.captureMax,capture);s.scanTotal+=scan;s.scanMax=Math.max(s.scanMax,scan);
+    }
+    d.flush=function(callback,timestamp,frames){return flush.call(this,function(){callback?.();if(timestamp!==undefined){remoteStamp=timestamp;const now=performance.now();if(lastFrame){out.frameIntervals.n++;out.frameIntervals.total+=now-lastFrame;out.frameIntervals.max=Math.max(out.frameIntervals.max,now-lastFrame);}lastFrame=now;sample('completed');setTimeout(()=>sample('after-frame'),45);}},timestamp,frames);};
+    const timer=setInterval(()=>sample('timer'),100);
+    window.__probe={reference(values){references=values.slice(-250);aligned();},phase(value){out.phase=value;},input(){const now=performance.now();if(lastInput){out.inputs.totalInterval+=now-lastInput;out.inputs.maxInterval=Math.max(out.inputs.maxInterval,now-lastInput);}lastInput=now;out.inputs.n++;},stop(){active=false;clearInterval(timer);d.flush=flush;d.drawStream=drawStream;GuacTyping.prototype.tick=tick;GuacCaret.prototype.sample=detect;GuacCaret.prototype.bars=findBars;cached=null;canvas.width=canvas.height=0;references=[];pending=[];for(const s of Object.values(out.groups)){delete s.last;delete s.lastPosition;delete s.started};return out;}};
+    return JSON.stringify({ok:true});
+})()

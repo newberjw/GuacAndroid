@@ -13,6 +13,12 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('apk', type=Path)
 args = parser.parse_args()
+# Compare against this checkout's declared candidate, not a stale release number.
+build_config = (Path(__file__).resolve().parents[1] / 'app/build.gradle.kts').read_text(encoding='utf-8')
+versions = re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', build_config, re.M)
+codes = re.findall(r'^\s*versionCode\s*=\s*(\d+)\s*$', build_config, re.M)
+if len(versions) != 1 or len(codes) != 1:
+    sys.exit('Expected one literal versionName and versionCode in app/build.gradle.kts')
 sdk = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '')
 suffix = '.bat' if os.name == 'nt' else ''
 analyzer = sdk / 'cmdline-tools/latest/bin' / ('apkanalyzer' + suffix)
@@ -39,8 +45,8 @@ manifest = ET.fromstring(run(analyzer, 'manifest', 'print', args.apk).stdout)
 app = manifest.find('application')
 uses = manifest.find('uses-sdk')
 require(manifest.get('package') == 'dev.guacandroid', 'Unexpected production package')
-require(manifest.get(ns+'versionName') == '1.0.4', 'Unexpected public version name')
-require(manifest.get(ns+'versionCode') == '17', 'Unexpected version code')
+require(manifest.get(ns+'versionName') == versions[0], 'APK version name differs from source')
+require(manifest.get(ns+'versionCode') == codes[0], 'APK version code differs from source')
 require(uses.get(ns+'minSdkVersion') == '26', 'Unexpected minimum SDK')
 require(uses.get(ns+'targetSdkVersion') == '37', 'Unexpected target SDK')
 require(app.get(ns+'debuggable', 'false') == 'false', 'APK is debuggable')

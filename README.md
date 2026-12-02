@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Maintenance status.** Version 1.0.7 is a local, unpublished keyboard-navigation candidate. Continuous remote caret tracking remains unfinished and experimental following remains off by default. See the [changelog](CHANGELOG.md) and [validation and phone checklist](docs/TYPING-NAVIGATION-1.0.7.md).
+**Development status.** Version 1.0.11 (versionCode 24) is the current experimental candidate. This repository is initially private; a public release and the project license still require owner approval. Continuous remote caret tracking remains unfinished and following stays off by default. See the [changelog](CHANGELOG.md), [current validation and phone checklist](docs/CARET-RESUME-1.0.11.md), and [development workflow](docs/DEVELOPMENT.md).
 
 ## Install
 
@@ -37,7 +37,7 @@ Disconnect closes the remote tunnel and returns to authenticated Connections. Lo
 
 ## Compatibility and limits
 
-The official Apache Guacamole 1.6.0 JavaScript renderer is bundled locally. APIs follow tagged 1.6.0 source. Prior development testing demonstrated username/password, Cloudflare gateway sign-in, WebSocket and RDP against one existing deployment; the release preparation's automated remote tests use a synthetic protocol fixture. An unmodified stock-server matrix has not been established. Do not interpret screenshots as server-compatibility proof.
+The official Apache Guacamole 1.6.0 JavaScript renderer is bundled locally. APIs follow tagged 1.6.0 source. Recent development validation exercised stock RDP/VNC, interactive VNC authentication and bidirectional clipboard in an isolated lab, alongside synthetic protocol regressions. Earlier development demonstrated username/password, Cloudflare gateway sign-in, WebSocket and RDP against an existing deployment. This is limited coverage, not a comprehensive server/version matrix; the latest Windows real-server caret checks remain untested. See the current validation notes above. Do not interpret screenshots as server-compatibility proof.
 
 Only WebSocket tunneling is implemented; there is no HTTP tunnel fallback. Public builds require HTTPS/WSS with normal certificate validation. HTTP is limited to the emulator host in debug builds. Guacamole's own SAML/OIDC/MFA challenge submission, arbitrary identity gateways, custom/FedRAMP Cloudflare domains, microphone capture, printer redirection and administration are not implemented. File transfer requires stock server-offered streams or filesystems; the client does not enable drive redirection or change server settings. Cloudflare policies can reject the provider-specific browser transfer.
 
@@ -47,7 +47,7 @@ Remote audio uses Apache's PCM player when a server supplies it. A synthetic str
 
 See [validation results](docs/VALIDATION.md), [BUILDING](docs/BUILDING.md), [CONTRIBUTING](CONTRIBUTING.md), [PRIVACY](PRIVACY.md), [SECURITY](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The proposed project license is Apache-2.0; it is **not yet approved**. Consult [LICENSE](LICENSE) and [LICENSE.proposed.txt](LICENSE.proposed.txt).
 
-Use this repository's Issues tab for ordinary bugs once published. Never attach real server addresses, usernames, connection names, credentials, tokens or private desktop content. Security reports belong in the private reporting channel described in SECURITY.md.
+Use this repository's Issues tab for ordinary bugs and the development board for their status. Never attach real server addresses, usernames, connection names, credentials, tokens or private desktop content, even while the repository is private. Security reports belong in the private reporting channel described in SECURITY.md.
 
 ## Screenshots
 

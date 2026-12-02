@@ -1,7 +1,15 @@
 name: Build and checks
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -25,5 +33,5 @@ jobs:
         run: ./gradlew --no-daemon -PtestBuildType=release testReleaseUnitTest
       - name: JavaScript regressions
         run: node --test tests/*.test.cjs
-      - name: Inspect unsigned public artifact
+      - name: Inspect unsigned candidate (not an installer)
         run: python3 tools/verify-apk.py app/build/outputs/apk/release/app-release-unsigned.apk

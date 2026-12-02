@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.11 — experimental caret-resumption candidate
+
+- Improve acquisition of solid block and underline carets and revalidate retained, untrusted evidence after manual navigation without changing remote focus or chosen zoom.
+- Preserve the 1.0.10 cropped-readback improvement. Already-scrolling-field resumption and underline wrapping still fail in some tests; rare freezes remain unexplained. Following stays off by default.
+- See [measured results and limitations](docs/CARET-RESUME-1.0.11.md). This entry does not declare a public release.
+
+## 1.0.10 — experimental caret-responsiveness candidate
+
+- Reduce measured capture cost using a cropped private readback surface; recover some lost search regions after clearing long fields.
+- Fast acquisition, automatic-sizing reliability and the exact physical-phone field-change failure remain unresolved. See [validation](docs/CARET-RESPONSIVENESS-1.0.10.md).
+
+## 1.0.9 — experimental caret-recovery candidate
+
+- Improve horizontally scrolling-field acquisition, keyboard-reopening search locations and rotation recovery while retaining manual navigation priority.
+- Keep tracking experimental and off by default. See [validation](docs/CARET-RECOVERY-1.0.9.md).
+
+## 1.0.8 — experimental caret-continuity candidate
+
+- Add frame-driven caret continuity with independent real-application measurements. Acquisition, recovery and performance limitations remain.
+- See [validation](docs/CARET-CONTINUITY-1.0.8.md).
+
 ## 1.0.7 — local keyboard-navigation candidate
 
 - Preserve 1.0.6's keyboard-opening magnification and initial centering. Restore trackpad edge-follow while the Android keyboard is open, including paused or unavailable typing detection.

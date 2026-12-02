@@ -6,6 +6,7 @@ local.properties
 *.keystore
 *.jks
 *.p12
+*.pfx
 *.pem
 *.key
 *.hprof
@@ -23,3 +24,18 @@ dist/
 signing.properties
 keystore.properties
 **/__pycache__/
+
+# Local development infrastructure and recordings never belong in this source repository.
+Reports/Private/
+LabSecrets/
+*.mp4
+*.vhdx
+*.avd/
+*.qcow2
+*.vmdk
+*.bundle
+*.crt
+*.cer
+
+# This checkout already has a machine-local daemon selection. Preserve it locally.
+/gradle/gradle-daemon-jvm.properties

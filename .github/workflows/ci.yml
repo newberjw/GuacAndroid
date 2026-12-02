@@ -29,7 +29,7 @@ jobs:
         run: node --test tests/*.test.cjs
       - name: Install pinned SDK components
         # The hosted image installs sdkmanager here without adding it to PATH.
-        run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "platform-tools"'
+        run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"'
       - name: Wrapper builds, unit tests and lint
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug assembleRelease lintRelease releaseDependencyInventory
       - name: Release unit tests

@@ -1,6 +1,6 @@
 # Building
 
-Use the included Gradle wrapper **9.6.0**, AGP **9.4.1**, Kotlin/Compose compiler **2.2.10**, JDK **25** (Java bytecode 17), Android SDK platform **37**, build tools **37.0.0** and platform-tools. Install the SDK separately and set `ANDROID_HOME` and `JAVA_HOME`, or use a local untracked `local.properties` for `sdk.dir`. Node **22 or later** runs the JavaScript tests; Python **3.11+** supports artifact verification. Dependencies are pinned; the resolved runtime inventory is under third_party. No absolute machine paths or private services are required.
+Use the included Gradle wrapper **9.6.0**, AGP **9.4.1**, Kotlin/Compose compiler **2.2.10**, JDK **25** (Java bytecode 17), Android SDK platform **37** (SDK manager package `platforms;android-37.0`), build tools **37.0.0** and platform-tools. Install the SDK separately and set `ANDROID_HOME` and `JAVA_HOME`, or use a local untracked `local.properties` for `sdk.dir`. Node **22 or later** runs the JavaScript tests; Python **3.11+** supports artifact verification. Dependencies are pinned; the resolved runtime inventory is under third_party. No absolute machine paths or private services are required.
 
 On Windows use PowerShell 7 and `./gradlew.bat`; on Linux/macOS use `./gradlew` (the public Git entry is executable):
 

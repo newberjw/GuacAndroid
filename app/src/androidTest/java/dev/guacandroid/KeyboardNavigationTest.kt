@@ -64,6 +64,9 @@ class KeyboardNavigationTest {
    // An enabled but unavailable detector must never gate ordinary pointer input.
    ui{c.command(JSONObject().put("type","typingExperimental").put("enabled",true))};SystemClock.sleep(500)
    device.swipe(origin[0]+w*3/4,origin[1]+h/2,origin[0]+w/4,origin[1]+h/3,25);SystemClock.sleep(500);keyboard()
+   js("(()=>{const original=GuacTyping.prototype.input;window.__resumeCalls=0;GuacTyping.prototype.input=function(){window.__resumeCalls++;return original.apply(this,arguments);};return JSON.stringify({ok:true});})()")
+   for(modifier in listOf(0xFFE1,0xFFE3,0xFFE9,0xFE03,0xFF7E))ui{c.command(JSONObject().put("type","key").put("key",modifier))}
+   assertEquals("Modifier-only keys resumed following",0,js("JSON.stringify({calls:window.__resumeCalls})").getInt("calls"));keyboard()
    val manual=geometry();ui{c.command(JSONObject().put("type","text").put("text","no caret here"))};SystemClock.sleep(700);assertEquals("Unconfirmed typing snapped to old click",manual.getDouble("x"),geometry().getDouble("x"),.01)
    ui{c.hideKeyboard()};SystemClock.sleep(500);device.setOrientationLeft();SystemClock.sleep(500);device.setOrientationNatural();SystemClock.sleep(500);ui{c.keyboard()};SystemClock.sleep(800);keyboard()
    assertEquals(1,state().getInt("opens"));ui{model.live.disconnect()};waitFor("Connections"){model.remote==null&&!model.remoteClosing};assertNotNull(model.session)

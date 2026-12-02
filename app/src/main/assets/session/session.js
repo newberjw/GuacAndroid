@@ -39,7 +39,7 @@
     document.getElementById('screen').appendChild(display.getElement());
     let pointerSpeed=1, foreground=true, audioEnabled=true;
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
-    const keys=new GuacKeys((down,key)=>{if(inputReady()){if(down&&(key<0xFFE1||key>0xFFEE))typing.input();client.sendKeyEvent(down,key);}}, held=>post('modifiers',{held}));
+    const keys=new GuacKeys((down,key)=>{if(inputReady()){if(down&&(key<0xFFE1||key>0xFFEE)&&key!==0xFE03&&key!==0xFF7E)typing.input();client.sendKeyEvent(down,key);}}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let lastClick=null;
     const typing=new GuacTyping(geometry,display,paint,(state,experimental)=>post('typingStatus',{state,experimental}),()=>foreground&&inputReady());

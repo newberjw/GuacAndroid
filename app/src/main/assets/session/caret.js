@@ -4,17 +4,27 @@
 'use strict';
 class GuacCaret {
     constructor(){this.reset();}
-    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.motion=null;this.scroll=null;this.previousBars=[];this.lastSeen=0;this.visibleEvidence=false;this.state='searching';}
+    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.resumeModel=null;this.motion=null;this.scroll=null;this.previousBars=[];this.lastSeen=0;this.visibleEvidence=false;this.state='searching';}
+    remember(){return this.state==='tracking'&&this.model?{...this.model}:null;}
+    resume(description){this.reset();if(description)this.resumeModel={...description};}
     expire(now){if(this.target&&!this.visibleEvidence&&now-this.lastSeen>1400){this.target=null;this.state='lost';}}
     shape(w,h){return w<=4&&h>=8&&h<=48?'bar':w>=4&&w<=28&&h>=8&&h<=40&&w/h<=1.5?'block':w>=4&&w<=28&&h<=3?'underline':null;}
     bars(gray,w,h,origin){
         // Constant vertical ink runs, with exposed end caps. Unlike the old
         // per-row side-contrast rule, an adjacent shorter glyph cannot fragment
         // the run. Background columns are long or have no contrasting end caps.
-        const found=[];let previousRuns=new Map();
+        const found=[],rectangles=[];let previousRuns=new Map(),previousBlocks=new Map();
         const finish=bar=>{if(bar.w<=4)found.push(bar);};
+        const finishBlock=r=>{
+            if(this.shape(r.w,r.h)!=='block'||r.x<1||r.x+r.w>=w)return;
+            // Top/bottom caps were verified for every full-height column. One
+            // exposed side is enough when an antialiased glyph touches the other;
+            // do not split the block into shorter horizontal-run fragments.
+            let exposed=0;for(let y=r.y;y<r.y+r.h;y++)if(Math.max(Math.abs(r.ink-gray[y*w+r.x-1]),Math.abs(r.ink-gray[y*w+r.x+r.w]))>65)exposed++;
+            if(exposed>=r.h*.8)rectangles.push({...r,x:r.x+origin.x,y:r.y+origin.y,kind:'block'});
+        };
         for(let x=4;x<w-4;x++){
-            const runs=new Map();let start=0,ink=gray[x];
+            const runs=new Map(),blocks=new Map();let start=0,ink=gray[x];
             for(let y=1;y<=h;y++)if(y===h||Math.abs(gray[y*w+x]-ink)>24){
                 const height=y-start;
                 if(start>0&&y<h&&height>=8&&height<=48){
@@ -26,24 +36,65 @@ class GuacCaret {
                         if(prior&&Math.abs(prior.ink-ink)<=24){prior.w++;runs.set(key,prior);previousRuns.delete(key);}
                         else runs.set(key,{x:x+origin.x,y:start+origin.y,w:1,h:height,ink,kind:'bar'});
                     }
+                    if(height<=40&&Math.abs(ink-gray[(start-1)*w+x])>65&&Math.abs(ink-gray[y*w+x])>65){
+                        const key=start+':'+height,prior=previousBlocks.get(key);
+                        if(prior&&Math.abs(prior.ink-ink)<=24){prior.w++;blocks.set(key,prior);previousBlocks.delete(key);}
+                        else blocks.set(key,{x,y:start,w:1,h:height,ink});
+                    }
                 }
                 start=y;ink=gray[y*w+x];
             }
             for(const bar of previousRuns.values())finish(bar);
+            for(const r of previousBlocks.values())finishBlock(r);
             // Count only completed narrow candidates, not discarded wide background
             // strokes. A column has at most h/8 active runs; work stays bounded.
-            if(found.length>256)return [];
-            previousRuns=runs;
+            if(found.length+rectangles.length>256)return [];
+            previousRuns=runs;previousBlocks=blocks;
         }
         for(const bar of previousRuns.values())finish(bar);
-        return found.length>256?[]:found;
+        for(const r of previousBlocks.values())finishBlock(r);
+        if(found.length+rectangles.length>256)return [];
+        // Short underlines require horizontal extraction. Solid shapes still
+        // need unique temporal movement; shape alone never selects a target.
+        let rows=new Map();
+        const finishRect=r=>{
+            const kind=this.shape(r.w,r.h);
+            if(kind!=='underline'||r.y<=0||r.y+r.h>=h)return;
+            let caps=0;for(let x=r.x;x<r.x+r.w;x++){
+                if(Math.abs(r.ink-gray[(r.y-1)*w+x])>65)caps++;
+                if(Math.abs(r.ink-gray[(r.y+r.h)*w+x])>65)caps++;
+            }
+            if(caps>=r.w*1.8)rectangles.push({...r,x:r.x+origin.x,y:r.y+origin.y,kind});
+        };
+        for(let y=0;y<h;y++){
+            const next=new Map();let start=0,ink=gray[y*w];
+            for(let x=1;x<=w;x++)if(x===w||Math.abs(gray[y*w+x]-ink)>24){
+                const width=x-start;
+                if(start>0&&x<w&&width>=4&&width<=28&&Math.abs(ink-gray[y*w+start-1])>65&&Math.abs(ink-gray[y*w+x])>65){
+                    const key=start+':'+width,prior=rows.get(key);
+                    if(prior&&Math.abs(prior.ink-ink)<=24){prior.h++;next.set(key,prior);rows.delete(key);}
+                    else next.set(key,{x:start,y,w:width,h:1,ink});
+                }
+                start=x;ink=gray[y*w+x];
+            }
+            for(const r of rows.values())finishRect(r);
+            if(rectangles.length+found.length>256)return [];
+            rows=next;
+        }
+        for(const r of rows.values())finishRect(r);
+        if(rectangles.length+found.length>256)return [];
+        // A medium-width rectangle can also expose a thin central bar. Keep one
+        // complete candidate, otherwise the same pixels become false ambiguity.
+        return found.filter(b=>!rectangles.some(r=>b.x>=r.x&&b.y===r.y&&b.x+b.w<=r.x+r.w&&b.h===r.h)).concat(rectangles);
     }
     scrollingStroke(gray,diff,w,h,origin,bars,now){
         // A horizontally scrolling field can keep the caret stationary while all
         // text moves. Require unique local pixel translation on BOTH newly drawn
         // and erased ink, around one persistent full stroke. No text/font model,
         // direction preference or application reference enters this calculation.
-        const stable=bars.filter(b=>this.previousBars.some(a=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&a.h===b.h&&a.w===b.w&&Math.abs(a.ink-b.ink)<=24));
+        const sameScrollStroke=(a,b)=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&a.h===b.h&&a.w===b.w&&Math.abs(a.ink-b.ink)<=24;
+        const priorScroll=this.scroll&&now-this.scroll.at<700?this.scroll:null;
+        const stable=bars.filter(b=>this.previousBars.some(a=>sameScrollStroke(a,b))||priorScroll&&sameScrollStroke(priorScroll.bar,b));
         const candidates=[];let evaluated=0;
         for(const b of stable){
             const drawn=[],erased=[],bx=b.x-origin.x,by=b.y-origin.y;
@@ -67,10 +118,12 @@ class GuacCaret {
         }
         if(candidates.length!==1){
             // A quiet/uncertain frame is not another confirming observation. It
-            // may bridge two independent observations only while the SAME stroke
-            // remains visible. Competing candidates or changed geometry cancel it.
+            // may bridge a brief blink of the SAME stroke. Reappearance alone does
+            // not increment hits: a second unique text translation is still required.
+            // Competing candidates or changed overlapping geometry cancel it.
             const prior=this.scroll;
-            if(candidates.length>1||!prior||now-prior.at>700||!stable.some(b=>Math.abs(b.x-prior.bar.x)<=1&&Math.abs(b.y-prior.bar.y)<=1&&b.h===prior.bar.h&&b.w===prior.bar.w&&Math.abs(b.ink-prior.bar.ink)<=24))this.scroll=null;
+            const conflict=prior&&bars.some(b=>b.h>=prior.bar.h-1&&b.x<prior.bar.x+prior.bar.w&&b.x+b.w>prior.bar.x&&b.y<prior.bar.y+prior.bar.h&&b.y+b.h>prior.bar.y&&!sameScrollStroke(b,prior.bar));
+            if(candidates.length>1||!prior||now-prior.at>700||conflict)this.scroll=null;
             return null;
         }
         const b=candidates[0],prior=this.scroll,same=prior&&now-prior.at<700&&Math.abs(prior.bar.x-b.x)<=1&&Math.abs(prior.bar.y-b.y)<=1&&prior.bar.h===b.h;
@@ -152,11 +205,20 @@ class GuacCaret {
             // character count or choosing between equal-height new stems.
             // Once a target is owned, an unrelated moving stroke must not take
             // ownership merely by making two transitions elsewhere in the ROI.
-            if(old?same(old):hits>=2)moving=b;
+            const hint=this.resumeModel;
+            const revalidated=hint&&Math.abs(hint.x-a.x)<=2&&Math.abs(hint.y-a.y)<=2&&Math.abs(hint.h-a.h)<=1&&Math.abs(hint.w-a.w)<=1&&Math.abs(hint.ink-a.ink)<=24&&hint.kind===a.kind;
+            if(old?same(old):hits>=2||revalidated)moving=b;
         }else if(links.length>1||!this.motion||now-this.motion.at>700)this.motion=null;
         if(!old&&!moving)moving=this.scrollingStroke(gray,diff,w,h,origin,bars,now);
         let visibleBar=false;
         if(moving){candidates=[moving];visibleBar=true;}
+        else if(old&&old.kind!=='bar'&&this.model){
+            // A solid rectangle may remain visible during a neighbouring repaint.
+            // Only the exact established shape can bridge this frame; a different
+            // rectangle must prove its movement through the temporal path above.
+            const same=bars.filter(b=>sameStroke(b,this.model));
+            if(same.length===1){candidates=same;visibleBar=true;}
+        }
         else if(old?.kind==='bar'&&this.model){
             // Find a full-height, high-contrast bar that actually changed or remains at the
             // confirmed location. No character counts, mouse images or hidden fixture hints.
@@ -188,9 +250,11 @@ class GuacCaret {
         if(candidates.length===1){
             const next=candidates[0];
             if(old&&(Math.abs(next.x-old.x)>2||Math.abs(next.y-old.y)>2))this.hypotheses=this.hypotheses.filter(v=>Math.abs(v.x-next.x)<2&&Math.abs(v.y-next.y)<2);
-            this.target={...next};this.lastSeen=now;this.state='tracking';
+            this.target={...next};this.lastSeen=now;this.state='tracking';this.resumeModel=null;
             const x=Math.max(3,Math.min(w-4,Math.floor(next.x-origin.x+next.w/2))),y=Math.max(0,Math.min(h-1,Math.floor(next.y-origin.y+next.h/2))),p=y*w+x;
-            const contrast=(a)=>Math.max(Math.abs(a[p]-a[p-3]),Math.abs(a[p]-a[p+3]));
+            const left=Math.max(0,Math.floor(next.x-origin.x)-1),right=Math.min(w-1,Math.ceil(next.x-origin.x+next.w));
+            const top=Math.max(0,Math.floor(next.y-origin.y)-1),bottom=Math.min(h-1,Math.ceil(next.y-origin.y+next.h));
+            const contrast=(a)=>Math.max(Math.abs(a[p]-a[y*w+left]),Math.abs(a[p]-a[y*w+right]),Math.abs(a[p]-a[top*w+x]),Math.abs(a[p]-a[bottom*w+x]));
             const ink=moving?moving.ink:visibleBar?this.model.ink:(contrast(gray)>contrast(this.previous)?gray[p]:this.previous[p]);
             this.model={...next,ink};
         }

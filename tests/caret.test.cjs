@@ -12,6 +12,72 @@ test('immediate moving bar acquires without stationary blink cycles',()=>{
  assert.ok(tracked>=20,`Only ${tracked}/25 moving samples tracked`);
 });
 
+test('solid wider bars, blocks and underlines acquire from unique pixel motion without blinking',()=>{
+ for(const shape of [{w:6,h:24},{w:12,h:20},{w:12,h:2}])for(const inverted of [false,true]){
+  const d=new Caret();let tracked=0;
+  for(let i=0;i<25;i++){
+   const r={x:30+i*10,y:30,...shape},a=frame([r]);
+   if(inverted)for(let j=0;j<a.data.length;j++)if(j%4!==3)a.data[j]=255-a.data[j];
+   const found=d.sample(a,{x:0,y:0},i*120);
+   if(d.state==='tracking'){assert.equal(found.x+found.w/2,r.x+r.w/2);assert.equal(found.y+found.h/2,r.y+r.h/2);tracked++;}
+  }
+  assert.ok(tracked>=20,`${JSON.stringify(shape)} inverted=${inverted}: ${tracked}/25`);
+ }
+});
+
+test('solid rectangular candidates retain ambiguity and reject low contrast',()=>{
+ for(const shape of [{w:6,h:24},{w:12,h:20},{w:12,h:2}]){
+  const d=new Caret();acquire(d,{x:40,y:30,...shape});
+  const found=d.sample(frame([{x:100,y:30,...shape},{x:150,y:30,...shape}]),{x:0,y:0},2520);
+  assert.notEqual(d.state,'tracking');assert.equal(found,null);
+  const low=new Caret();for(let i=0;i<10;i++)low.sample(frame([{x:30+i*10,y:30,...shape,ink:225}]),{x:0,y:0},i*120);
+  assert.notEqual(low.state,'tracking');
+ }
+});
+
+test('owned solid blocks and underlines survive quiet frames but do not chase unrelated rectangles',()=>{
+ for(const shape of [{w:12,h:20},{w:12,h:2}]){
+  const d=new Caret();for(let i=0;i<4;i++)d.sample(frame([{x:30+i*10,y:30,...shape,ink:110}]),{x:0,y:0},i*120);
+  assert.equal(d.state,'tracking');
+  for(let i=0;i<8;i++){
+   const r=d.sample(frame([{x:60,y:30,...shape,ink:110},{x:200+i*10,y:80,...shape,ink:110}]),{x:0,y:0},1000+i*250);
+   assert.equal(d.state,'tracking');assert.equal(r.x,60);
+  }
+  const gone=d.sample(frame([{x:350,y:80,...shape,ink:110}]),{x:0,y:0},3200);
+  if(gone)assert.equal(gone.x,60,'Blink tolerance cannot transfer ownership to another moving shape');
+  d.expire(5000);assert.notEqual(d.state,'tracking');
+ }
+});
+
+test('a solid block beside a partial-height similar-tone glyph fringe remains a complete rectangle',()=>{
+ const d=new Caret();let tracked=0;
+ for(let i=0;i<25;i++){
+  const x=30+i*10,r={x,y:30,w:11,h:23,ink:105};
+  const found=d.sample(frame([r,{x:x-1,y:34,w:1,h:15,ink:115}]),{x:0,y:0},i*120);
+  if(d.state==='tracking'){assert.equal(found.x+found.w/2,x+5.5);assert.equal(found.h,23);tracked++;}
+ }
+ assert.ok(tracked>=20,`Only ${tracked}/25 complete blocks tracked next to glyph fringes`);
+});
+
+test('a retained description requires fresh motion and never restores a target from coordinates',()=>{
+ const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
+ d.sample(frame([{x:90,y:30,w:2,h:18}]),{x:0,y:0},2500);
+ const hint=d.remember();assert.ok(hint);d.resume(hint);assert.equal(d.target,null);
+ d.sample(frame([{x:90,y:30,w:2,h:18}]),{x:0,y:0},8000);
+ assert.notEqual(d.state,'tracking');
+ d.sample(frame([{x:100,y:30,w:2,h:18}]),{x:0,y:0},8120);
+ assert.equal(d.state,'tracking');assert.equal(d.target.x,100);
+ d.resume(hint);d.sample(frame([{x:180,y:30,w:2,h:18}]),{x:0,y:0},8200);
+ d.sample(frame([{x:190,y:30,w:2,h:18}]),{x:0,y:0},8320);
+ assert.notEqual(d.state,'tracking','A similarly shaped distant animation needs ordinary acquisition');
+ d.resume(hint);
+ for(let i=0;i<6;i++)d.sample(frame([{x:90,y:30,w:2,h:18}]),{x:0,y:0},9000+i*120);
+ assert.notEqual(d.state,'tracking','A matching static glyph alone is not revalidation');
+ d.resume(hint);d.sample(frame([{x:90,y:30,w:2,h:18}]),{x:0,y:0},10000);
+ d.sample(frame([{x:100,y:30,w:2,h:18},{x:130,y:30,w:2,h:18}]),{x:0,y:0},10120);
+ assert.notEqual(d.state,'tracking','A retained description cannot decide between equal candidates');
+});
+
 test('a separate equal-height glyph stem is ambiguous, not automatically the rightmost caret',()=>{
  for(const caretX of [110,140]){
   const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
@@ -92,8 +158,8 @@ test('region shrink and translation preserve overlapping temporal evidence witho
 });
 
 test('scroll acquisition requires unique background translation around one stationary stroke',()=>{
- const make=(offset,duplicate=false,staticText=false)=>{
-  const rects=[{x:270,y:30,w:2,h:22}];if(duplicate)rects.push({x:240,y:30,w:2,h:22});
+ const make=(offset,duplicate=false,staticText=false,visible=true)=>{
+  const rects=visible?[{x:270,y:30,w:2,h:22}]:[];if(duplicate)rects.push({x:240,y:30,w:2,h:22});
   // Irregular synthetic glyph strokes translated as pixels, independent of the
   // detector. No coordinate or shift is passed to production detection.
   for(let i=0;i<40;i++){const x=35+i*11+(i*i%7)-offset;if(x>20&&x<350)rects.push({x,y:34+(i%3),w:2+i%4,h:12-i%5});}
@@ -108,6 +174,13 @@ test('scroll acquisition requires unique background translation around one stati
  const quiet=new Caret();let verified=0;
  for(let i=0;i<12;i++){const target=quiet.sample(make(Math.floor(i/2)*7,false,true),{x:0,y:0},i*120);if(quiet.state==='tracking'){assert.equal(target.x,270);verified++;}}
  assert.ok(verified>=4,'Static text and intervening quiet frames consumed acquisition evidence');
+ const flicker=new Caret();let acquired=false;
+ for(const [i,[offset,visible]] of [[0,true],[7,true],[7,false],[7,true],[14,true]].entries()){
+  flicker.sample(make(offset,false,false,visible),{x:0,y:0},i*120);acquired||=flicker.state==='tracking';
+ }
+ assert.ok(acquired,'A brief blink discarded the first independent translation');
+ const single=new Caret();for(const [i,[offset,visible]] of [[0,true],[7,true],[7,false],[7,true],[7,true]].entries())single.sample(make(offset,false,false,visible),{x:0,y:0},i*120);
+ assert.notEqual(single.state,'tracking','Reappearance alone is not another translation');
 });
 test('bounded compositor includes nested visible layers and transforms, excludes mouse sibling, rejects unsupported groups',()=>{
  const drawn=[],matrices=[],clips=[];

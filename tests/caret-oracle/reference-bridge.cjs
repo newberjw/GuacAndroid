@@ -7,7 +7,7 @@ const script=cp.execFileSync('wsl.exe',['-d','GuacAndroidLab','-u','root','--exe
 const child=cp.spawn('wsl.exe',['-d','GuacAndroidLab','-u','root','--exec','python3',
  script,process.env.CARET_REFERENCE_APP==='textarea'?'--content':'--focus','--observe','150','--stream',...(process.env.CARET_REFERENCE_THEME==='ordinary'?['--ordinary']:[])],{windowsHide:true,stdio:['pipe','pipe','pipe']});
 let pending='',ready=false;child.stdout.on('data',chunk=>{pending+=chunk;let pos;while((pos=pending.indexOf('\n'))>=0){const line=pending.slice(0,pos);pending=pending.slice(pos+1);try{const v=JSON.parse(line);if(v.summary)summary=v.summary;else{if(v.perf)points=[];points.push(v);points=points.filter(p=>v.mono-p.mono<3000).slice(-250);if(!ready){ready=true;process.stdout.write('reference-ready\n');}if(v.perf)for(const response of performanceWaiters.splice(0))response.end(JSON.stringify({points,failed,referenceErrors,referenceExit}));}}catch{failed=true;}}});
-child.stderr.on('data',chunk=>{referenceErrors+=chunk.length;failed=true;});
+child.stderr.on('data',chunk=>{referenceErrors+=chunk.length;failed=true;process.stderr.write(chunk);});
 child.on('exit',code=>{referenceExit=code;if(!closing&&code!==0)failed=true;});
 const server=https.createServer({key:fs.readFileSync(runtime+'tls.key'),cert:fs.readFileSync(runtime+'tls.crt')},(req,res)=>{
  if(req.method==='POST'&&req.url==='/stop'){res.end('stopped');close();return;}

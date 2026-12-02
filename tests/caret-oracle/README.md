@@ -93,3 +93,44 @@ starts an explicitly named passive text sink in the owned lab container and runs
 stock RDP/VNC/clipboard test. Keyboard text is never executed as shell input. The helper
 checks only synthetic bytes and controls the lab clipboard through the host. It closes
 its own window and removes temporary Android authentication files in `finally`.
+
+## Resumption and cursor-shape assessments
+
+`-Baseline110` substitutes the exact 2e7de3ea3a3d86dc7a3fd9acfaa525b8fa86952d tracker
+methods on the current native renderer. Instrumentation asserts the returned commit and
+records a `baseline <commit>` line; a copied historical file alone is not evidence that
+it executed. Earlier runs in this pass labeled baseline110 lacked that flag and are
+invalid historical comparisons; retain them only as candidate variability evidence.
+`-PanRecovery` adds short and ten-second pans,
+an intentional zoom change, modifier-only taps and resumed native IME input. It asserts
+zoom/focus preservation; independently measured position counts still decide whether
+recovery worked. `-TextRepeats 21 -KeyDelay 35 -Immediate` extends entry to 399 characters
+without the earlier 2.5-second acquisition opportunity.
+
+The instrumentation-only native transport probe records arrival counts, message sizes,
+arrival intervals and main-thread dispatch delay while the initial typing phase runs.
+It forwards the original callback unchanged, retains no payload and restores the callback
+on exit. Native input queue/commit costs are separate from WebView queue costs. Phase
+timings keep idle/settled samples out of active-input comparisons. First-centered timing
+relative to a phase is distinct from timing relative to the first measurable sample.
+
+`terminal-passive.sh` launches only a disposable xterm whose input reaches `cat`, never
+a command shell. Per-window `+bc`, `-ah`, and `-uc`/`+uc` select nonblinking, solid
+underline/block cases using the [documented xterm options](https://www.invisible-island.net/xterm/manpage/xterm.html).
+`-Application terminal -Measurement -OracleShape block` (or `underline`) uses a unique
+test-colored component independently of production detection. Bounds, colors, fill,
+contrast and shape diagnostics exist only in the test APK. No test parameter reaches
+the production detector. Default-focus and solid-cursor runs must remain distinguished.
+
+`-OrdinaryTerminal` is a separate reference experiment for the specified 14-point
+DejaVu Sans Mono terminal: it uses actual window bounds and the independently calibrated
+23-pixel cell height to distinguish a white block from shorter glyphs. White foreground
+components can merge or exhaust the reference budget; report those samples as unavailable.
+It is not a generic white-caret oracle or a production feature.
+
+Cache test configuration outside pixel loops. A trial Window-property lookup per pixel
+introduced hundreds of milliseconds of observer work; its results are retained separately.
+Full-image references still impose overhead after that correction. Use `-SampleMode none`
+without `-GeckoReference` or `-Performance` for the primary performance comparison, and
+run scalar `-Performance` probes separately. No-pixel-reference timings alone do not prove
+that acquired coordinates were correct. Do not count assessment completion as acceptance.

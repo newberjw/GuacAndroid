@@ -24,6 +24,22 @@ class CaretLabTest {
     private val instrument=InstrumentationRegistry.getInstrumentation()
     private val device=UiDevice.getInstance(instrument)
     private lateinit var controller:RemoteController
+    private val inputQueue=mutableListOf<Double>()
+    private val inputCommit=mutableListOf<Double>()
+    private fun measuredText(ch:Char){
+        val queued=SystemClock.elapsedRealtimeNanos();val wall=System.currentTimeMillis()
+        ui{
+            inputQueue+=(SystemClock.elapsedRealtimeNanos()-queued)/1e6
+            controller.web.evaluateJavascript("window.__probe.input($wall)",null)
+            val start=SystemClock.elapsedRealtimeNanos()
+            controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)
+            inputCommit+=(SystemClock.elapsedRealtimeNanos()-start)/1e6
+        }
+    }
+    private fun timings(values:List<Double>):JSONObject{
+        val a=values.sorted();fun p(f:Double):Any=a.getOrNull(((a.size-1)*f).toInt())?:JSONObject.NULL
+        return JSONObject().put("n",a.size).put("total",a.sum()).put("median",p(.5)).put("p95",p(.95)).put("p99",p(.99)).put("max",a.lastOrNull()?:JSONObject.NULL)
+    }
     private fun ui(action:()->Unit)=instrument.runOnMainSync(action)
     private fun waitFor(message:String,check:()->Boolean){val end=SystemClock.elapsedRealtime()+45000;while(SystemClock.elapsedRealtime()<end){if(runCatching(check).getOrDefault(false))return;SystemClock.sleep(120)};fail(message)}
     private fun js(code:String):JSONObject{val latch=CountDownLatch(1);val raw=AtomicReference<String>();ui{controller.web.evaluateJavascript(code){raw.set(it);latch.countDown()}};assertTrue(latch.await(10,TimeUnit.SECONDS));return JSONObject(JSONTokener(raw.get()).nextValue().toString())}
@@ -70,6 +86,7 @@ class CaretLabTest {
         val profile=ServerProfile("caret-stock-lab","Disposable caret lab","https://10.0.2.2:18786/guacamole/","labuser")
         val results=mutableListOf<String>()
         var measuring=false
+        var transportProbe:CaretTransportProbe?=null
         val referenceRunning=AtomicBoolean(false);val referenceFetches=AtomicInteger(0);val referenceErrors=java.util.concurrent.ConcurrentHashMap<String,Int>();var referenceThread:Thread?=null
         try{
             scenario.onActivity{model=it.model;model.logout();model.select(profile)}
@@ -83,7 +100,9 @@ class CaretLabTest {
             if(args.getString("baseline109")=="true"){
                 // Test-only exact historical tracker, with the unchanged renderer/
                 // native transport. Never bundled with or reachable in normal APKs.
-                js(File(context.getExternalFilesDir(null),"caret-baseline109.js").readText())
+                val loaded=js(File(context.getExternalFilesDir(null),"caret-baseline109.js").readText()).getString("baseline")
+                assertEquals("Historical tracker was not loaded",args.getString("expectedBaseline"),loaded)
+                results+="baseline "+loaded
             }
             val mode=args.getString("viewMode")?:"fit"
             ui{controller.command(when(mode){"actual"->"one";"custom"->"fill";else->mode});if(mode=="custom")controller.command(JSONObject().put("type","zoom").put("factor",2));controller.command(JSONObject().put("type","pan").put("x",-100).put("y",-100))}
@@ -97,6 +116,17 @@ class CaretLabTest {
             if(application=="textarea"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(97);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
             ui{controller.command(JSONObject().put("type","typingExperimental").put("enabled",args.getString("trackingOff")!="true"));controller.keyboard()}
             if(args.getString("measurement")=="true"){
+                transportProbe=CaretTransportProbe(controller)
+                val oracleShape=args.getString("oracleShape")?:"bar";require(oracleShape in setOf("bar","block","underline"))
+                js("window.__oracleShape='$oracleShape';JSON.stringify({ok:true})")
+                if(args.getString("ordinaryTerminal")=="true"){
+                    val bounds=JSONObject()
+                    for((name,key) in listOf("x" to "oracleX","y" to "oracleY","w" to "oracleWidth","h" to "oracleHeight")){
+                        val value=args.getString(key)!!.toInt();require(value in 0..4096);bounds.put(name,value)
+                    }
+                    require(bounds.getInt("w")>0&&bounds.getInt("h")>0)
+                    js("window.__ordinaryTerminal=true;window.__oracleBounds=$bounds;JSON.stringify({ok:true})")
+                }
                 js("window.__captureMode='${args.getString("captureMode")?:"default"}';window.__probeMode='${args.getString("sampleMode")?:"full"}';JSON.stringify({ok:true})")
                 js(instrument.context.assets.open("caret-measurement.js").bufferedReader().use{it.readText()})
                 measuring=true
@@ -115,10 +145,32 @@ class CaretLabTest {
                 if(args.getString("performance")=="true"){waitFor("Fresh remote timing query"){js("JSON.stringify({ready:window.__probe.deliveryReady()})").getBoolean("ready")};js("window.__probe.beginDelivery();JSON.stringify({ok:true})")}
                 if(args.getString("immediate")!="true")SystemClock.sleep(2500)
                 js("window.__probe.phase('typing');JSON.stringify({ok:true})")
+                transportProbe.begin()
                 val delay=args.getString("keyDelay")?.toLong()?:110L
-                for(ch in "Width, iii WWW 12. ".repeat(7)){
-                    ui{controller.web.evaluateJavascript("window.__probe.input(${System.currentTimeMillis()})",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)}
+                val repeats=(args.getString("textRepeats")?:"7").toInt();require(repeats in 3..25)
+                for(ch in "Width, iii WWW 12. ".repeat(repeats)){
+                    measuredText(ch)
                     SystemClock.sleep(delay)
+                }
+                transportProbe.end()
+                if(args.getString("panRecovery")=="true"){
+                    for((label,pause) in listOf("short-pan" to 300L,"long-pan" to 10000L)){
+                        js("window.__probe.phase('$label-manual');JSON.stringify({ok:true})")
+                        ui{controller.command(JSONObject().put("type","zoom").put("factor",1.1));controller.command(JSONObject().put("type","pan").put("x",8).put("y",4))}
+                        SystemClock.sleep(pause)
+                        val chosen=js("JSON.stringify({scale:window.__typing.geometry.scale,state:window.__typing.state})").getDouble("scale")
+                        ui{controller.command(JSONObject().put("type","key").put("key",0xFFE3))};SystemClock.sleep(100)
+                        assertEquals("A modifier alone must not reclaim the view","paused",js("JSON.stringify({state:window.__typing.state})").getString("state"))
+                        js("window.__probe.phase('$label-resumed');JSON.stringify({ok:true})")
+                        for(ch in "Pan resumed, iii WWW. ".repeat(3)){
+                            measuredText(ch)
+                            SystemClock.sleep(delay)
+                        }
+                        val actual=js("JSON.stringify({scale:window.__typing.geometry.scale,state:window.__typing.state})")
+                        assertEquals("Resumption changed the user's zoom",chosen,actual.getDouble("scale"),0.00001)
+                        ui{assertTrue(controller.ime.hasFocus());assertTrue(ViewCompat.getRootWindowInsets(controller.web)!!.isVisible(WindowInsetsCompat.Type.ime()))}
+                        results+="$label "+actual.put("zoomPreserved",true)
+                    }
                 }
                 if(args.getString("extended")=="true"){
                     js("window.__probe.phase('editing');JSON.stringify({ok:true})")
@@ -155,7 +207,7 @@ class CaretLabTest {
                 referenceRunning.set(false);referenceThread?.join(2500)
                 val measured=js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get()).put("referenceErrors",JSONObject(referenceErrors.toMap()))
                 measuring=false
-                results+="measurement "+measured
+                results+="measurement "+measured.put("nativeTransport",transportProbe.result()).put("nativeInputQueue",timings(inputQueue)).put("nativeInputCommit",timings(inputCommit))
                 if(args.getString("geckoReference")=="true")assertTrue("Independent reference unavailable",referenceFetches.get()>10)
                 return
             }
@@ -177,6 +229,7 @@ class CaretLabTest {
             ui{controller.hideKeyboard()};SystemClock.sleep(800);assertEquals("closed",js("JSON.stringify({state:window.__typing.state})").getString("state"))
             ui{model.live.disconnect()};waitFor("Authenticated Connections"){model.remote==null&&!model.remoteClosing};assertNotNull(model.session)
         }finally{
+            transportProbe?.close()
             referenceRunning.set(false);referenceThread?.join(2500)
             if(measuring)runCatching{results+="measurement "+js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get())}
             // Sanitized numeric measurements only. Never save a rendered frame or text.

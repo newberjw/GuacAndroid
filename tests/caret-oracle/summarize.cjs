@@ -1,7 +1,7 @@
 // Numeric summaries only; input files are private instrumentation reports.
 const fs=require('node:fs'),path=require('node:path');
 const percentile=(values,p)=>values?.length?[...values].sort((a,b)=>a-b)[Math.floor((values.length-1)*p)]:null;
-const timing=v=>v?{count:v.n,total:v.total,mean:v.total/v.n,max:v.max}:null;
+const timing=v=>v?{count:v.n,total:v.total,mean:v.n?v.total/v.n:null,median:v.median??null,p95:v.p95??null,p99:v.p99??null,max:v.max}:null;
 const output={};
 for(const file of process.argv.slice(2)){
  const lines=fs.readFileSync(file,'utf8').split(/\r?\n/),line=lines.find(v=>v.startsWith('measurement '));
@@ -14,12 +14,12 @@ for(const file of process.argv.slice(2)){
   firstCenteredMs:g.firstCenteredMs??null,firstTrackedCenteredMs:g.firstTrackedCenteredMs??null,
   errorCss:{median:percentile(g.referenceErrors,.5),p95:percentile(g.referenceErrors,.95),max:g.referenceMaxError??null},
   conditionalUpdateLatencyMs:{median:percentile(g.renderToCenteredMs,.5),p95:percentile(g.renderToCenteredMs,.95),max:percentile(g.renderToCenteredMs,1)},
-  targetMismatches:g.targetMismatch||0,targetErrorRemoteMax:g.targetErrorMax||0,
+  observedRecoveryBounds:g.centerRecoveries||[],targetMismatches:g.targetMismatch||0,targetErrorRemoteMax:g.targetErrorMax||0,
   intervalMeanMs:g.n>1?g.intervalTotal/(g.n-1):null,intervalMaxMs:g.intervalMax,
   outsideSearch:g.outsideSearch||0,sourceAbsent:g.referenceSourceAbsent||0,renderAbsent:g.referenceRenderAbsent||0,
  };
  output[path.basename(file)]={groups,ticks:timing(a.ticks),capture:timing(a.productionCapture),readback:timing(a.readback),compositing:timing(a.compositing),detection:timing(a.analysis),viewGeometry:timing(a.viewUpdates),viewPaint:timing(a.viewPaint),
-  completedFrames:a.completedFrames,coalescedFrames:a.coalescedFrames||0,detectionIntervals:timing(a.detectionIntervals),
+  eventLoop:timing(a.eventLoopDelay),nativeQueue:timing(a.nativeToWebQueue),inputIntervals:timing(a.inputInterval),flushWait:timing(a.displayFlushWait),delivery:a.delivery??null,remoteInput:timing(a.webToRemoteInputEstimate),remoteRaf:timing(a.remoteInputToAnimationFrame),remoteToStream:timing(a.remoteInputToNextStreamFrameEstimate),streamToDisplay:timing(a.remoteFrameToDisplayEstimate),captureParity:a.captureParity??null,trackingEnabled:a.trackingEnabled??null,completedFrames:a.completedFrames,coalescedFrames:a.coalescedFrames||0,detectionIntervals:timing(a.detectionIntervals),
   input:{count:a.inputs.n,meanInterval:a.inputs.totalInterval/(a.inputs.n-1),maxInterval:a.inputs.maxInterval},states:a.states,referenceErrors:a.referenceErrors||{},
   rotationIme:lines.filter(v=>v.startsWith('rotationIme ')).map(v=>JSON.parse(v.slice(12)))};
 }

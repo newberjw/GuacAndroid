@@ -80,6 +80,11 @@ class CaretLabTest {
             ui{controller.configure(DesktopSettings(args.getString("automatic")=="true",1920,1080));controller.command("fit")}
             js("""(()=>{const original=GuacTyping.prototype.tick;GuacTyping.prototype.tick=function(){window.__typing=this;return original.call(this);};return JSON.stringify({ok:true});})()""")
             SystemClock.sleep(600)
+            if(args.getString("baseline109")=="true"){
+                // Test-only exact historical tracker, with the unchanged renderer/
+                // native transport. Never bundled with or reachable in normal APKs.
+                js(File(context.getExternalFilesDir(null),"caret-baseline109.js").readText())
+            }
             val mode=args.getString("viewMode")?:"fit"
             ui{controller.command(when(mode){"actual"->"one";"custom"->"fill";else->mode});if(mode=="custom")controller.command(JSONObject().put("type","zoom").put("factor",2));controller.command(JSONObject().put("type","pan").put("x",-100).put("y",-100))}
             // Select Fill/other requested viewing mode BEFORE the remote click, and
@@ -90,28 +95,29 @@ class CaretLabTest {
             js("""(()=>{const t=window.__typing,g=t.geometry,p=document.querySelector('.input-plane'),r=p.getBoundingClientRect();const x=g.x+$x*g.scale,y=g.y+$y*g.scale;for(const type of ['mousemove','mousedown','mouseup'])p.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,button:0,buttons:type==='mousedown'?1:0}));return JSON.stringify({ok:true});})()""")
             if(application=="browser"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(108);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
             if(application=="textarea"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(97);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
-            ui{controller.command(JSONObject().put("type","typingExperimental").put("enabled",true));controller.keyboard()}
+            ui{controller.command(JSONObject().put("type","typingExperimental").put("enabled",args.getString("trackingOff")!="true"));controller.keyboard()}
             if(args.getString("measurement")=="true"){
-                js("window.__probeMode='${args.getString("sampleMode")?:"full"}';JSON.stringify({ok:true})")
+                js("window.__captureMode='${args.getString("captureMode")?:"default"}';window.__probeMode='${args.getString("sampleMode")?:"full"}';JSON.stringify({ok:true})")
                 js(instrument.context.assets.open("caret-measurement.js").bufferedReader().use{it.readText()})
                 measuring=true
-                if(args.getString("geckoReference")=="true"){
+                if(args.getString("geckoReference")=="true"||args.getString("performance")=="true"){
                     referenceRunning.set(true);referenceThread=Thread{
                         while(referenceRunning.get()){
                             runCatching{
-                                val response=URL("https://10.0.2.2:8786/reference").openConnection().apply{connectTimeout=1000;readTimeout=1000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
+                                val requestStart=System.currentTimeMillis();val response=URL("https://10.0.2.2:8786/reference").openConnection().apply{connectTimeout=1000;readTimeout=1000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
                                 check(!response.getBoolean("failed")){"reference-worker"};val refs=response.getJSONArray("points")
-                                if(refs.length()>0){ui{controller.web.evaluateJavascript("window.__probe?.reference($refs)",null)};referenceFetches.incrementAndGet()}
+                                if(refs.length()>0){val responseEnd=System.currentTimeMillis();val method=if(args.getString("performance")=="true")"delivery($refs,$requestStart,$responseEnd)" else "reference($refs)";ui{controller.web.evaluateJavascript("window.__probe?.$method",null)};referenceFetches.incrementAndGet()}
                             }.onFailure{error->val category=error.javaClass.simpleName;referenceErrors.merge(category,1){a,b->a+b}}
                             SystemClock.sleep(100)
                         }
                     }.also{it.isDaemon=true;it.start()}
                 }
+                if(args.getString("performance")=="true"){waitFor("Fresh remote timing query"){js("JSON.stringify({ready:window.__probe.deliveryReady()})").getBoolean("ready")};js("window.__probe.beginDelivery();JSON.stringify({ok:true})")}
                 if(args.getString("immediate")!="true")SystemClock.sleep(2500)
                 js("window.__probe.phase('typing');JSON.stringify({ok:true})")
                 val delay=args.getString("keyDelay")?.toLong()?:110L
                 for(ch in "Width, iii WWW 12. ".repeat(7)){
-                    ui{controller.web.evaluateJavascript("window.__probe.input()",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)}
+                    ui{controller.web.evaluateJavascript("window.__probe.input(${System.currentTimeMillis()})",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)}
                     SystemClock.sleep(delay)
                 }
                 if(args.getString("extended")=="true"){
@@ -121,11 +127,11 @@ class CaretLabTest {
                     js("window.__probe.phase('manual');JSON.stringify({ok:true})");results+="manual "+navigation()
                     ui{controller.command(JSONObject().put("type","pan").put("x",1).put("y",0))};SystemClock.sleep(200)
                     js("window.__probe.phase('resumed');JSON.stringify({ok:true})")
-                    for(ch in "Resumed, Wi. ".repeat(3)){ui{controller.web.evaluateJavascript("window.__probe.input()",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
+                    for(ch in "Resumed, Wi. ".repeat(3)){ui{controller.web.evaluateJavascript("window.__probe.input(${System.currentTimeMillis()})",null);controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
                     if(application=="textarea"){
-                        ui{controller.command("fit")};remoteClick(100,580);SystemClock.sleep(500)
+                        ui{controller.command("fit")};remoteClick(100,620);SystemClock.sleep(500)
                         js("window.__probe.phase('second-field');JSON.stringify({ok:true})")
-                        for(ch in "Dark field, WWW iii. ".repeat(4)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
+                        for(ch in "Dark field, WWW iii. ".repeat(12)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
                         // Separately measure editing existing scrolled text versus a
                         // fresh disposable field. Do not erase this distinction.
                         ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(97);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)
@@ -161,7 +167,7 @@ class CaretLabTest {
             if(application!="browser"){key(0xFF0D);text("second line ");results+="newline "+measure("$application newline")}
             text("readable local typing ".repeat(12));SystemClock.sleep(500);results+="long "+measure("$application long")
             results+="mouseNavigation "+navigation()
-            ui{controller.command("fit")};remoteClick(if(application=="textarea")100 else x,if(application=="textarea")580 else y)
+            ui{controller.command("fit")};remoteClick(if(application=="textarea")100 else x,if(application=="textarea")620 else y)
             SystemClock.sleep(800);ui{assertTrue("Remote click stole keyboard focus",controller.ime.hasFocus())}
             text("new focus ");results+="clickedField "+measure("$application clicked field")
             ui{controller.command(JSONObject().put("type","pan").put("x",1).put("y",0))};SystemClock.sleep(300)

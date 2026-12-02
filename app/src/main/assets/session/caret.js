@@ -208,10 +208,17 @@ GuacCaret.capture=function(display,roi,canvas) {
     if(root.alpha===255&&!(root.x||root.y)&&!Object.keys(root.children).length
         &&root.matrix.every((v,i)=>v===[1,0,0,1,0,0][i])
         &&roi.x>=0&&roi.y>=0&&roi.x+roi.w<=root.width&&roi.y+roi.h<=root.height){
-        // The untransformed single-layer image already IS the composite. Read it
-        // directly; copying a large backing canvas through another surface adds
-        // GPU readback/copy cost without changing a pixel. Never include cursor.
-        return root.getCanvas().getContext('2d').getImageData(roi.x,roi.y,roi.w,roi.h);
+        // Read only a cropped copy, never the renderer's large backing surface.
+        // Direct getImageData on that canvas synchronizes expensive GPU work and
+        // can change its acceleration behavior. Keep the official renderer intact
+        // and give this small, private surface the readback hint at creation.
+        if(canvas.width!==roi.w)canvas.width=roi.w;
+        if(canvas.height!==roi.h)canvas.height=roi.h;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        ctx.save();ctx.globalCompositeOperation='copy';
+        try{ctx.drawImage(root.getCanvas(),roi.x,roi.y,roi.w,roi.h,0,0,roi.w,roi.h);}
+        finally{ctx.restore();}
+        return ctx.getImageData(0,0,roi.w,roi.h);
     }
     if(canvas.width!==roi.w)canvas.width=roi.w;
     if(canvas.height!==roi.h)canvas.height=roi.h;

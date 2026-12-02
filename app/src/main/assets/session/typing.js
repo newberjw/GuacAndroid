@@ -3,7 +3,7 @@
 class GuacTyping {
     constructor(geometry,display,paint,notify,ready){
         Object.assign(this,{geometry,display,paint,notify,ready});this.detector=new GuacCaret();
-        this.canvas=document.createElement('canvas');this.experimental=false;this.visible=false;this.anchor=null;
+        this.canvas=document.createElement('canvas');this.experimental=false;this.visible=false;this.anchor=null;this.searchStarted=performance.now();
         this.timer=setInterval(()=>this.tick(),120);this.status('closed');
     }
     frame(){
@@ -43,10 +43,13 @@ class GuacTyping {
         // A key gives tracking permission, not a position. Only fresh pixel evidence
         // may reclaim the view. Never recenter the historical click on text input.
         if(this.geometry.typingManual){this.geometry.typingManual=false;this.zoomed=true;this.clear();this.status('searching');}
+        const now=performance.now();
+        if(!this.detector.lastSeen&&now-(this.lastInput||0)>700)this.searchStarted=now;
+        this.lastInput=now;
         this.pendingCenter=false;
     }
     enable(value){this.experimental=value;this.clear();this.notify(this.state,value);if(this.visible)this.arm(this.anchor);}
-    clear(){this.epoch=(this.epoch||0)+1;clearTimeout(this.frameTask);this.frameTask=null;this.detector.reset();this.roi=null;this.sampled=-1;this.canvas.width=this.canvas.height=0;}
+    clear(){this.epoch=(this.epoch||0)+1;clearTimeout(this.frameTask);this.frameTask=null;this.detector.reset();this.searchStarted=performance.now();this.roi=null;this.recoveryPoint=null;this.recoveryChanged=null;this.recoveryRevision=-1;this.sampled=-1;this.canvas.width=this.canvas.height=0;}
     pause(){if(!this.geometry.typingSession)return;this.geometry.typingManual=true;this.geometry.typingPoint=null;this.clear();this.status('paused');}
     close(){this.closedManual=this.geometry.typingManual;this.armed=false;this.resumePending=false;this.clear();this.geometry.endTyping();this.paint();this.status('closed');}
     stop(){this.stopped=true;clearInterval(this.timer);clearTimeout(this.frameTask);this.detector.reset();this.canvas.width=this.canvas.height=0;}
@@ -61,24 +64,45 @@ class GuacTyping {
         if(!this.anchor){this.status('no-target');return;}
         if(!this.zoomed){g.centerTyping(this.searchPoint||this.anchor,18,true);this.zoomed=true;this.paint();}
         if(!this.experimental){if(this.pendingCenter){g.centerTyping(this.anchor);this.paintIfChanged();this.pendingCenter=false;}this.status('anchor');return;}
+        // Home/clearing a long field may move the caret completely outside the
+        // last tracked region. Retry the original field area only after evidence
+        // has been absent, with a bounded dwell at each location. A click is a
+        // SEARCH seed, never a replacement target. Discard temporal evidence on
+        // switching; no viewport update occurs until fresh pixels acquire a caret.
+        const now=performance.now(),r=this.roi;
+        const lastEvidence=this.detector.lastSeen||this.searchStarted;
+        // A fresh detector has no lastSeen timestamp. Zero must not look like
+        // long-lost evidence after reopening/rotation: allow acquisition first.
+        // Retry only during input; an idle rotation must not relocate the search.
+        if(r&&now-(this.lastInput||0)<700&&!this.detector.visibleEvidence&&now-lastEvidence>(this.detector.lastSeen?700:1800)
+            &&this.recoveryRevision!==(this.revision||0)
+            &&(this.recoveryChanged==null||now-this.recoveryChanged>1800)){
+            const outside=this.anchor.x<r.x||this.anchor.x>=r.x+r.w||this.anchor.y<r.y||this.anchor.y>=r.y+r.h;
+            if(this.recoveryPoint||outside){
+                this.recoveryPoint=this.recoveryPoint?null:{...this.anchor};this.recoveryChanged=now;this.recoveryRevision=this.revision||0;
+                this.detector.reset();this.searchStarted=now;this.roi=null;this.sampled=-1;this.status('searching');
+            }
+        }
         // Analyze completed display revisions, not repeated snapshots of the same
         // image. Coalesce high frame rates to a bounded 30 samples/second.
         const revision=this.revision||0;
         if(this.sampled===revision||performance.now()-(this.sampleTime||0)<33){this.detector.expire(performance.now());this.status(this.detector.state);return;}
         this.sampled=revision;this.sampleTime=performance.now();
-        const p=this.detector.target||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(this.detector.model&&performance.now()-this.detector.lastSeen<3000?192:384,g.h);
+        const p=this.detector.target||this.recoveryPoint||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(this.detector.model&&performance.now()-this.detector.lastSeen<3000?192:384,g.h);
         // Keep sampling origin fixed while a candidate remains in this region. Moving the
         // viewport does not move the remote pixels and cannot create a false blink.
         const prior=this.roi;
         // Resize each axis independently: reducing capture height must not shift
         // the horizontal window and cut off the beginning of the active field.
-        const seedX=!prior&&Math.abs(p.x-this.anchor.x)<w-64?(p.x+this.anchor.x)/2:p.x;
-        const x=prior&&prior.w===w&&p.x>=prior.x+30&&p.x<=prior.x+w-30?prior.x:Math.max(0,Math.min(g.w-w,Math.floor(seedX-w/2)));
+        // Reopening searches around the latest observed area. Averaging it with
+        // an old click biases the region backwards and can exclude continued
+        // entry in a long field. The separate recovery pass covers the old area.
+        const x=prior&&prior.w===w&&p.x>=prior.x+30&&p.x<=prior.x+w-30?prior.x:Math.max(0,Math.min(g.w-w,Math.floor(p.x-w/2)));
         const y=prior&&prior.h===h&&p.y>=prior.y+64&&p.y<=prior.y+h-64?prior.y:Math.max(0,Math.min(g.h-h,Math.floor(p.y-h/2)));
         this.roi={x,y,w,h};
         try{
             const target=this.detector.sample(GuacCaret.capture(this.display,this.roi,this.canvas),this.roi,performance.now());
-            if(target&&this.detector.state==='tracking'){this.searchPoint={x:target.x+target.w/2,y:target.y+target.h/2};g.centerTyping(this.searchPoint,target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();}
+            if(target&&this.detector.state==='tracking'){this.recoveryPoint=null;this.recoveryChanged=null;this.searchPoint={x:target.x+target.w/2,y:target.y+target.h/2};g.centerTyping(this.searchPoint,target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();}
             this.status(this.detector.state);
         }catch(_){this.detector.reset();this.status('unavailable');}
     }

@@ -54,6 +54,7 @@ class StockLabTest {
         val context = instrument.targetContext
         check(context.packageName == "dev.guacandroid.releasecheck")
         val dir = context.getExternalFilesDir(null)!!
+        val passiveInput = InstrumentationRegistry.getArguments().getString("passiveStockInput") == "true"
         val profile = ServerProfile("disposable-stock-lab", "Stock lab", "https://10.0.2.2:18786/guacamole/", "labuser")
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         lateinit var model: AppModel
@@ -92,15 +93,16 @@ class StockLabTest {
                 }
                 assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
                 if (entry.protocol == "vnc") {
-                    // The lab's only X11 application is a focused disposable xterm.
+                    // The passive fixture receives text only. Its host helper controls
+                    // the clipboard and checks bytes without executing keyboard input.
                     ui {
-                        controller.command(JSONObject().put("type", "text").put("text", "touch /tmp/guacandroid-input"))
+                        controller.command(JSONObject().put("type", "text").put("text", if(passiveInput) "stock keyboard check" else "touch /tmp/guacandroid-input"))
                         controller.command(JSONObject().put("type", "key").put("key", 65293))
                     }
                     SystemClock.sleep(700)
                     if(InstrumentationRegistry.getArguments().getString("stockClipboard")=="true"){
                         // Paste into an already focused disposable application, not just its clipboard.
-                        ui {
+                        if(!passiveInput)ui {
                             controller.command(JSONObject().put("type","text").put("text","cat > /tmp/guacandroid-direct-paste"))
                             controller.command(JSONObject().put("type","key").put("key",65293))
                         }
@@ -108,7 +110,7 @@ class StockLabTest {
                         ui {controller.command(JSONObject().put("type","clipboard").put("paste","shift-insert")
                             .put("text","typing check ".repeat(80)+"\nsecond line\nthird line\n"))}
                         SystemClock.sleep(1500)
-                        ui {
+                        if(!passiveInput)ui {
                             controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))
                             controller.command(JSONObject().put("type","key").put("key",100))
                             controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))
@@ -116,7 +118,7 @@ class StockLabTest {
                         SystemClock.sleep(500)
                         ui { controller.command(JSONObject().put("type","clipboard").put("text","lab-outgoing")) }
                         SystemClock.sleep(1000)
-                        ui {
+                        if(!passiveInput)ui {
                             controller.command(JSONObject().put("type","text")
                                 .put("text","xclip -selection clipboard -o > /tmp/guacandroid-paste; printf lab-return | xclip -selection clipboard -i"))
                             controller.command(JSONObject().put("type","key").put("key",65293))
@@ -124,9 +126,17 @@ class StockLabTest {
                         device.findObject(By.desc("Session controls")).click()
                         waitFor("Clipboard tab"){device.hasObject(By.text("Clip"))}
                         device.findObject(By.text("Clip")).click()
-                        waitFor("Clipboard from stock desktop"){device.hasObject(By.text("Received plain text from the remote session."))}
-                        device.findObject(By.text("Copy from remote")).click()
-                        ui { assertEquals("lab-return",(context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()) }
+                        // Status also reports outgoing ACKs; it can change after an
+                        // incoming clipboard event. Assert actual copy availability
+                        // and the returned bytes instead of one transient caption.
+                        waitFor("Clipboard from stock desktop"){
+                            val copy=device.findObject(By.text("Copy from remote"))
+                            if(copy?.isEnabled != true)false else {
+                                copy.click();var received=false
+                                ui {received=(context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()=="lab-return"}
+                                received
+                            }
+                        }
                     }
                 }
                 ui { model.live.disconnect() }

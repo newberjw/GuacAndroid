@@ -118,8 +118,11 @@ test('bounded compositor includes nested visible layers and transforms, excludes
  Caret.capture(display,{x:0,y:0,w:100,h:100},canvas);assert.deepEqual(drawn,['root','child']);assert.deepEqual(matrices[1],child.matrix);assert.equal(clips.length,2);
  root.alpha=128;assert.throws(()=>Caret.capture(display,{x:0,y:0,w:100,h:100},canvas),/Translucent group/);
 });
-test('a plain root layer needs no intermediate copy; reads stay inside its visible bounds',()=>{
- const data=frame(),calls=[],root={width:400,height:160,x:0,y:0,alpha:255,children:{},matrix:[1,0,0,1,0,0],getCanvas:()=>({getContext:()=>({getImageData(...args){calls.push(args);return data;}})})};
- const result=Caret.capture({getDefaultLayer:()=>root},{x:20,y:30,w:80,h:40},{getContext(){throw Error('Unexpected intermediate copy');}});
- assert.equal(result,data);assert.deepEqual(calls,[[20,30,80,40]]);
+test('a plain root copies only the ROI to a private readback surface without reading the renderer',()=>{
+ const data=frame(),calls=[],source={getContext(){throw Error('Renderer context must remain untouched');}},root={width:400,height:160,x:0,y:0,alpha:255,children:{},matrix:[1,0,0,1,0,0],getCanvas:()=>source};
+ const ctx={save(){},restore(){calls.push('restore');},drawImage(...args){calls.push(args);},getImageData(...args){calls.push(args);return data;}};
+ const canvas={getContext(type,options){assert.equal(type,'2d');assert.equal(options.willReadFrequently,true);return ctx;}};
+ const result=Caret.capture({getDefaultLayer:()=>root},{x:20,y:30,w:80,h:40},canvas);
+ assert.equal(result,data);assert.deepEqual(calls,[[source,20,30,80,40,0,0,80,40],'restore',[0,0,80,40]]);
+ assert.equal(canvas.width,80);assert.equal(canvas.height,40);
 });

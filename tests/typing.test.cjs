@@ -38,11 +38,40 @@ test('narrowing capture height cannot exclude the beginning of a horizontally sc
  t.detector.target={x:500,y:100,w:2,h:29};t.detector.model={h:29};t.detector.lastSeen=500;
  t.frame();h.advance(40);assert.equal(t.roi.h,192);assert.equal(t.roi.x,0);
  t.searchPoint={x:500,y:114};t.anchor={x:100,y:100};t.close();t.arm({x:100,y:100});h.advance(300);t.tick();
- assert.equal(t.roi.x,0);assert.equal(t.detector.target,null);
+ assert.equal(t.roi.x,116);assert.equal(t.detector.target,null);
 });
 test('a focused IME restored after rotation re-arms fresh detection without a second button command',()=>{
  const h=harness(),t=h.t;t.wasVisible=true;t.ime(false);h.advance(300);t.tick();assert.equal(t.armed,false);
  t.ime(true);assert.equal(t.armed,true);assert.equal(t.detector.target,null);h.advance(300);t.frame();h.advance(40);assert.equal(h.reads(),1);
  t.navigation();t.ime(false);h.advance(300);t.tick();t.ime(true);assert.equal(h.geometry.typingManual,true);
  t.frame();h.advance(300);assert.equal(h.reads(),1);assert.equal(t.state,'paused');
+});
+
+test('lost scrolling-field evidence retries the original field region without centering a guess',()=>{
+ const h=harness(),t=h.t;let centers=0;h.geometry.centerTyping=()=>centers++;
+ t.anchor={x:100,y:620};t.searchPoint={x:1500,y:620};t.tick();assert.ok(t.roi.x>700);
+ t.detector.state='lost';t.detector.lastSeen=500;t.detector.visibleEvidence=false;
+ h.advance(800);t.input();t.frame();h.advance(40);
+ assert.equal(t.roi.x,0);assert.equal(centers,0);assert.equal(t.detector.target,null);
+ t.click({x:1400,y:200});h.advance(300);t.frame();h.advance(40);
+ assert.ok(t.roi.x>700);assert.equal(t.recoveryPoint,null);
+});
+
+test('recovery reads are bounded and cannot replace visible evidence or manual ownership',()=>{
+ const h=harness(),t=h.t;t.anchor={x:100,y:620};t.searchPoint={x:1500,y:620};t.tick();
+ t.detector.lastSeen=500;t.detector.visibleEvidence=true;h.advance(2000);t.input();t.tick();
+ assert.ok(t.roi.x>700);assert.equal(h.reads(),1);
+ t.detector.visibleEvidence=false;t.tick();assert.equal(t.roi.x,0);assert.equal(h.reads(),2);
+ for(let i=0;i<10;i++){h.advance(100);t.tick();}assert.equal(h.reads(),2);
+ h.advance(4000);t.tick();assert.equal(h.reads(),2,'Do not rescan the same completed image indefinitely');
+ t.navigation();h.advance(2000);t.frame();h.advance(40);assert.equal(h.reads(),2);assert.equal(t.state,'paused');
+});
+
+test('fresh reopen evidence gets an acquisition window before any old-field retry',()=>{
+ const h=harness(),t=h.t;t.anchor={x:100,y:620};t.searchPoint={x:1500,y:620};
+ t.close();h.advance(10000);t.arm({x:100,y:620});h.advance(300);t.tick();
+ assert.ok(t.roi.x>700);h.advance(500);t.frame();h.advance(40);assert.ok(t.roi.x>700);
+ h.advance(3000);t.frame();h.advance(40);assert.ok(t.roi.x>700);
+ t.input();h.advance(300);t.frame();h.advance(40);assert.ok(t.roi.x>700);
+ assert.equal(t.recoveryPoint,null);assert.equal(t.detector.target,null);
 });

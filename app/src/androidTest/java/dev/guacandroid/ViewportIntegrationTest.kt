@@ -37,6 +37,13 @@ class ViewportIntegrationTest {
         }
         device.findObject(By.text(text)).click();device.waitForIdle(1000);SystemClock.sleep(100)
     }
+    private fun latch(text:String){
+        waitFor("Missing modifier control: $text"){
+            if(device.hasObject(By.text(text)))true
+            else{device.findObject(By.scrollable(true))?.scroll(Direction.UP,.7f);false}
+        }
+        device.findObject(By.text(text)).longClick()
+    }
     private fun shortTouch(x:Int,y:Int){
         val down=SystemClock.uptimeMillis()
         for(action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
@@ -51,16 +58,22 @@ class ViewportIntegrationTest {
         scenario.onActivity{it.activeRemote!!.web.evaluateJavascript(code){value->result.set(value);latch.countDown()}}
         assertTrue(latch.await(5,TimeUnit.SECONDS));return JSONObject(JSONTokener(result.get()).nextValue().toString())
     }
-    private fun geometry()=js("""(()=>{const s=document.getElementById('stage'),v=document.getElementById('viewport');return JSON.stringify({x:parseFloat(s.style.left),y:parseFloat(s.style.top),w:parseFloat(s.style.width),h:parseFloat(s.style.height),vw:v.clientWidth,vh:v.clientHeight,dpr:devicePixelRatio});})()""")
+    private fun geometry()=js("""(()=>{const s=document.getElementById('stage'),v=document.getElementById('viewport'),d=document.getElementById('screen').firstChild,r=v.getBoundingClientRect();return JSON.stringify({x:parseFloat(s.style.left),y:parseFloat(s.style.top),w:parseFloat(s.style.width),h:parseFloat(s.style.height),rw:parseFloat(d.style.width),rh:parseFloat(d.style.height),vw:r.width,vh:r.height,dpr:devicePixelRatio});})()""")
     private fun state():JSONObject=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
     private fun showMenu(section:String){assertTrue(device.wait(Until.hasObject(By.desc("Session controls")),4000));device.findObject(By.desc("Session controls")).click();tap(section)}
-    private fun capture(name:String){val folder=File(instrumentation.targetContext.getExternalFilesDir(null),"v05-validation").apply{mkdirs()};assertTrue(device.takeScreenshot(File(folder,"$name.png")))}
+    private fun capture(name:String){if(InstrumentationRegistry.getArguments().getString("screenshots")=="false")return;val folder=File(instrumentation.targetContext.getExternalFilesDir(null),"v05-validation").apply{mkdirs()};assertTrue(device.takeScreenshot(File(folder,"$name.png")))}
     private fun close(a:Double,b:Double){assertEquals(a,b,.8)}
     private fun configure(width:Int,height:Int){scenario.onActivity{it.activeRemote!!.configure(DesktopSettings(false,width,height))};waitFor("Remote size $width x $height not applied"){val g=geometry();kotlin.math.abs(g.getDouble("w")/g.getDouble("h")-width.toDouble()/height)<.002};SystemClock.sleep(500)}
     private fun assertNoPressSince(before:Int){val m=state().getJSONArray("mouse");for(i in before until m.length())assertEquals("Overlay leaked a mouse press",0,m.getJSONArray(i).getInt(2) and 31)}
     private fun keyEvents(start:Int):List<Pair<Int,Int>> {val a=state().getJSONArray("keys");return(start until a.length()).map{a.getJSONArray(it).let{v->v.getInt(0) to v.getInt(1)}}}
     private fun assertKeys(start:Int,expected:List<Pair<Int,Int>>){waitFor("Expected keyboard events did not arrive"){keyEvents(start).size>=expected.size};SystemClock.sleep(100);assertEquals(expected,keyEvents(start))}
-    private fun assertAutoSize(){waitFor("Auto desktop did not fit the available physical viewport"){val g=geometry();kotlin.math.abs(g.getDouble("w")-g.getDouble("vw"))<1&&kotlin.math.abs(g.getDouble("h")-g.getDouble("vh"))<1}}
+    private fun assertAutoSize(){waitFor("Remote resolution did not match the automatic physical viewport"){
+        val g=geometry()
+        // Received desktop dimensions, independent of local typing magnification.
+        val width=(g.getDouble("vw")*g.getDouble("dpr")).coerceIn(320.0,4096.0)
+        val height=(g.getDouble("vh")*g.getDouble("dpr")).coerceIn(240.0,4096.0)
+        kotlin.math.abs(g.getDouble("rw")-width)<4&&kotlin.math.abs(g.getDouble("rh")-height)<4
+    }}
     @Test fun geometryControlsAndImeRunThroughRealWebViewWithoutDuplicateTunnels() {
         val servers=instrumentation.targetContext.getSharedPreferences("servers",android.content.Context.MODE_PRIVATE)
         val selectedId=servers.getString("selected-profile",null)
@@ -172,7 +185,7 @@ class ViewportIntegrationTest {
             if(auto.isChecked){auto.click();device.waitForIdle(1000)}
             auto.click();device.waitForIdle(1000)
             tap("Close");SystemClock.sleep(900)
-            cmd("fit");assertAutoSize();showMenu("Keys");device.findObject(By.text("Ctrl")).longClick();tap("Show Keyboard")
+            cmd("fit");assertAutoSize();showMenu("Keys");latch("Ctrl");tap("Show Keyboard")
             val input=AtomicReference<android.view.inputmethod.InputConnection>()
             scenario.onActivity{input.set(it.activeRemote!!.ime.onCreateInputConnection(EditorInfo()))}
             val keyStart=state().getJSONArray("keys").length()
@@ -182,11 +195,11 @@ class ViewportIntegrationTest {
             SystemClock.sleep(700);assertAutoSize();val keyboard=geometry();capture("v05-regression-05-keyboard")
             device.pressBack();SystemClock.sleep(1000);assertTrue(geometry().getDouble("vh")>keyboard.getDouble("vh"))
             assertAutoSize();showMenu("Keys");tap("Release all keys (recovery)")
-            val altStart=state().getJSONArray("keys").length();device.findObject(By.text("Alt")).longClick()
+            val altStart=state().getJSONArray("keys").length();latch("Alt")
             assertTrue(device.wait(Until.hasObject(By.text("Held: Alt")),3000));tap("Tab")
             assertKeys(altStart,listOf(0xFFE9 to 1,0xFF09 to 1,0xFF09 to 0));tap("Alt");SystemClock.sleep(150)
             assertEquals(0xFFE9 to 0,keyEvents(altStart).last())
-            device.findObject(By.text("Ctrl")).longClick();tap("Show Keyboard")
+            latch("Ctrl");tap("Show Keyboard")
             val shortcutStart=state().getJSONArray("keys").length()
             instrumentation.runOnMainSync{input.get().commitText("cv",1)};SystemClock.sleep(200)
             assertKeys(shortcutStart,listOf(99 to 1,99 to 0,118 to 1,118 to 0))

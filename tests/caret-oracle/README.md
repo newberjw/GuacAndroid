@@ -37,7 +37,7 @@ Example from the source directory after focusing the disposable Firefox window:
   -Measurement -GeckoReference -Ordinary -SampleMode roi -Immediate -Tag caret-review
 ```
 
-For the existing native `fields.html`, use `-Application textarea -ClickX 100 -ClickY 170`
+For the existing native `fields.html`, use `-Application textarea -ClickX 100 -ClickY 200`
 and `-SampleMode full`. `-Extended` additionally exercises editing, manual navigation,
 resumed entry, the second field, keyboard reopening and rotation. Only disposable field
 contents are cleared for a repeatable initial state. `-KeyDelay 35` requests fast typing;
@@ -57,3 +57,39 @@ measured run: reference readback itself can change GPU synchronization and produ
 tick cost. Timings are WebView thread occupancy on this emulator, not a physical-phone
 battery/CPU benchmark. No screenshot, video or typed-text evidence is saved. Numeric
 reports go to ignored `app/build/reports/caret/`; missing measurements are not successes.
+
+## Responsiveness comparisons
+
+Use `-Measurement -SampleMode none -Immediate` for the primary observer-free comparison,
+with and without `-TrackingOff`, keeping the application, input cadence, resolution and
+view mode identical. This records native-to-WebView queue delay, event-loop lateness,
+capture, readback, copy, detection and view-call durations separately. Quantiles and
+actual intervals are emitted by `summarize.cjs`. They are synchronous wall-clock costs,
+not CPU utilization. A pixel-equivalence check runs only after the measurement ends.
+
+`-Performance` adds a separate, lightweight disposable-browser timing reference. It
+records trusted input-event sequence/timing and the next animation-frame opportunity;
+it never returns text, selection coordinates or pixels. Fresh request/reply clock
+alignment retains its uncertainty. The next changed Guacamole frame is only a candidate
+update associated with an input event, not proof of the exact glyph or screen presentation.
+Do not mix these runs with the primary observer-free measurements. Early reports with
+mismatched event counts or impossible clock-aligned latencies are invalid for delivery
+claims and must remain identified as such.
+
+`-Baseline109` injects the exact committed 1.0.9 caret/typing classes into the isolated
+test runner. It does not downgrade either application. The native transport and renderer
+are unchanged for this comparison, but this remains tracker isolation, not a complete
+old-APK regression run. `-CaptureMode crop` is a test-only strategy override for the
+historical tracker. Neither option, the reference, nor measurement scripts are in the
+normal APK. Temporary historical code and lab authentication files are removed on exit.
+
+Recovery intervals are bounds between independently measurable observations. Gaps in
+reference evidence are explicitly flagged. A successful post-frame update or a completed
+assessment runner does not establish acquisition, uninterrupted tracking or acceptance.
+
+After caret assessments, do not assume Firefox has returned focus to the historical
+stock test terminal. With the ReleaseCheck app/test APKs installed, `Test-StockPassive.ps1`
+starts an explicitly named passive text sink in the owned lab container and runs the
+stock RDP/VNC/clipboard test. Keyboard text is never executed as shell input. The helper
+checks only synthetic bytes and controls the lab clipboard through the host. It closes
+its own window and removes temporary Android authentication files in `finally`.

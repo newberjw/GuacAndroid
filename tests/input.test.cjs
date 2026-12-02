@@ -126,6 +126,25 @@ test('session glue keeps keyboard modifiers across IME resize but releases on mo
     assert.deepEqual(keys.at(-1),[0,0xFFE9]);
 });
 
+test('keyboard-open navigation retains reachable pointer and never snaps back to the click anchor',()=>{
+ for(const experimental of [false,true]){
+ const {ctx,viewport,events,advance,stage,messages,mouseStates}=sessionFixture();
+ ctx.command({type:'typingExperimental',enabled:experimental});
+ ctx.command({type:'click'});ctx.command({type:'typingFocus'});ctx.command({type:'typingIme',visible:true});viewport.clientHeight=420;events.resize();advance(400);
+ const plane=stage.child;
+ plane.dispatch('touchstart',[{clientX:100,clientY:100}]);advance(100);
+ plane.dispatch('touchmove',[{clientX:900,clientY:350}]);advance(100);plane.dispatch('touchend',[]);advance(800);
+ const point=mouseStates.at(-1),g=messages.filter(m=>m.type==='geometry').at(-1),s=g.scale/ctx.devicePixelRatio;
+ assert.ok(point.x>900,'remote pointer must actually move');
+ assert.ok(g.x+point.x*s>=0&&g.x+point.x*s<=viewport.clientWidth,'pointer must remain visible above the keyboard');
+ assert.ok(g.y+point.y*s>=0&&g.y+point.y*s<=viewport.clientHeight,'pointer must remain vertically reachable');
+ const before=[g.x,g.y];advance(1200);const after=messages.filter(m=>m.type==='geometry').at(-1);assert.deepEqual([after.x,after.y],before,'old click anchor must not reclaim the view');
+ ctx.command({type:'text',text:'synthetic input'});advance(800);
+ const typed=messages.filter(m=>m.type==='geometry').at(-1);assert.deepEqual([typed.x,typed.y],before,'typing without confirmed pixels must not move the view');
+ ctx.command({type:'click'});advance(400);const clicked=mouseStates.filter(m=>m.left).at(-1);assert.equal(clicked.x,point.x);assert.equal(clicked.y,point.y);
+ }
+});
+
 test('auto resize follows keyboard and rotation, debounces and never reconnects',()=>{
     const {ctx,viewport,sizes,events,advance,opens}=sessionFixture();
     assert.deepEqual(sizes[0],[2625,2100]);

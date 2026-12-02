@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Maintenance status.** Version 1.0.5 is a local, unpublished phone-feedback candidate. See the [changelog](CHANGELOG.md) and [validation and phone checklist](docs/PHONE-FEEDBACK-1.0.5.md).
+**Maintenance status.** Version 1.0.7 is a local, unpublished keyboard-navigation candidate. Continuous remote caret tracking remains unfinished and experimental following remains off by default. See the [changelog](CHANGELOG.md) and [validation and phone checklist](docs/TYPING-NAVIGATION-1.0.7.md).
 
 ## Install
 
@@ -30,7 +30,7 @@ Disconnect closes the remote tunnel and returns to authenticated Connections. Lo
 
 - **Trackpad:** one finger moves the pointer; tap/double-tap click. Move two fingers together to scroll, tap with two fingers to right-click, or pinch/spread to zoom. Lift both fingers before changing a gesture's action. Pointer speed is adjustable. Scroll speed sits immediately below it (0.25–3×, default 1×), and controls two-finger scrolling independently. Wheel output is accumulated and paced, with a brief bounded coast after a fast swipe; remote scrolling still uses discrete wheel events.
 - **Direct Touch:** point at the visible desktop; long-press for right-click. **Pan:** move the view without remote clicks; pinch to zoom.
-- **Keys:** show Android's keyboard, tap a modifier for an ordinary press/release, hold to latch, or tap a held modifier to unlatch. Arrows use a directional cluster. Key recovery remains available. Keyboard resizing preserves the last clicked viewing target; manual pan/zoom overrides this aid. It does not detect remote text fields or track a caret.
+- **Keys:** show Android's keyboard, tap a modifier for an ordinary press/release, hold to latch, or tap a held modifier to unlatch. Arrows use a directional cluster. Key recovery remains available. Opening the keyboard magnifies and centers the selected area. Pointer navigation, pan, scroll and zoom take control of the view while the keyboard stays open. The default aid does not track a moving caret; optional experimental pixel following is unreliable and off by default.
 - **Display:** Fit Screen shows the whole desktop; Fill Height permits horizontal pan; Actual Size maps one remote pixel to one physical phone pixel. Local zoom does not change remote resolution. Manual sizes and optional auto-resize require remote/server resize support.
 - **Session:** resolution, zoom, transport, audio counters/status, safe diagnostics, explicit reconnect/disconnect, and stock file transfers through Android document pickers when offered by the connection.
 - **Clip:** explicitly paste Android plain text into the focused remote application after stream submission, using Ctrl+V, Ctrl+Shift+V, or Shift+Insert. Copy only the latest text actually received from the remote. Held keys block pasting; the app never clicks a remote target or sends Enter for you. Server restrictions apply, and the Android clipboard is never monitored.

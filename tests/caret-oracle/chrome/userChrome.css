@@ -1,0 +1,3 @@
+/* A real browser caret, colored solely for an independent pixel test oracle.
+ * Production sees rendered pixels, but is never given the oracle color or coordinates. */
+input, .urlbar-input { caret-color: rgb(255, 0, 255) !important; }

@@ -18,6 +18,13 @@ test('multiple blinking objects are ambiguous; no-caret and expired target never
 test('a caret-shaped animation is indistinguishable: documented reason to keep detector opt-in',()=>{
  const animation=new Caret();acquire(animation,{x:80,y:30,w:2,h:18});assert.equal(animation.state,'tracking');
 });
+test('a new glyph touching the moving caret must not fragment its full-height stroke',()=>{
+ const d=new Caret();acquire(d,{x:80,y:30,w:2,h:18});
+ // Fourteen-pixel glyph ink touches the eighteen-pixel caret. The temporal
+ // component is wider than a caret and its left neighbor is not clean background.
+ const found=d.sample(frame([{x:119,y:32,w:6,h:14},{x:125,y:30,w:2,h:18}]),{x:0,y:0},2500);
+ assert.equal(d.state,'tracking');assert.equal(found?.x,125);assert.equal(found?.h,18);
+});
 test('bounded compositor includes nested visible layers and transforms, excludes mouse sibling, rejects unsupported groups',()=>{
  const drawn=[],matrices=[],clips=[];
  const ctx={globalAlpha:1,clearRect(){},save(){},restore(){},translate(){},transform(...m){matrices.push(m)},beginPath(){},rect(...r){clips.push(r)},clip(){},drawImage(c){drawn.push(c)},getImageData(){return frame()}};

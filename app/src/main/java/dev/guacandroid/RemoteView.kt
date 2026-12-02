@@ -98,6 +98,10 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     val web = WebView(this.context)
     val ime = RemoteImeView(this.context, ::command)
+    private var imeWasVisible=false
+    // WebView still receives gestures, but must not steal focus from the native
+    // InputConnection while the user navigates with the Android keyboard open.
+    private fun keyboardFocus(keep:Boolean){web.isFocusable=!keep;web.isFocusableInTouchMode=!keep}
     val files=RemoteFiles(appContext,::command)
     val view = FrameLayout(this.context)
     @SuppressLint("ClickableViewAccessibility") // Non-consuming observer: WebView retains all click/accessibility handling.
@@ -114,6 +118,9 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     private fun publishSafeArea() {
         val insets=androidx.core.view.ViewCompat.getRootWindowInsets(web)?:return
+        val keyboardVisible=insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+        if(keyboardVisible)imeWasVisible=true
+        else if(imeWasVisible){imeWasVisible=false;keyboardFocus(false)}
         command(JSONObject().put("type","typingIme").put("visible",insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) && ime.hasFocus()))
         val safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.systemGestures() or androidx.core.view.WindowInsetsCompat.Type.systemBars())
         val xy=IntArray(2);web.getLocationInWindow(xy)
@@ -283,8 +290,8 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     fun command(type: String) = command(JSONObject().put("type", type))
     fun configure(settings: DesktopSettings) { desktop=settings; command(settings.json()) }
-    fun keyboard() { command("typingFocus");ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
-    fun hideKeyboard() { ime.flushComposition(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(ime.windowToken, 0) }
+    fun keyboard() { command("typingFocus");keyboardFocus(true);ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
+    fun hideKeyboard() { ime.flushComposition();keyboardFocus(false); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(ime.windowToken, 0) }
     fun release() { ime.clearComposition(); command("release") }
     fun dispose(done:()->Unit={}) {
         if(disposed){done();return}

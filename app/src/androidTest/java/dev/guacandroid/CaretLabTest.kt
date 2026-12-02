@@ -5,6 +5,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.*
@@ -24,6 +26,26 @@ class CaretLabTest {
     private fun js(code:String):JSONObject{val latch=CountDownLatch(1);val raw=AtomicReference<String>();ui{controller.web.evaluateJavascript(code){raw.set(it);latch.countDown()}};assertTrue(latch.await(10,TimeUnit.SECONDS));return JSONObject(JSONTokener(raw.get()).nextValue().toString())}
     private fun key(value:Int)=ui{controller.command(JSONObject().put("type","key").put("key",value))}
     private fun text(value:String)=ui{controller.command(JSONObject().put("type","text").put("text",value))}
+    private fun remoteClick(x:Int,y:Int)=js("""(()=>{const g=window.__typing.geometry,p=document.querySelector('.input-plane');for(const type of ['mousemove','mousedown','mouseup'])p.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:g.x+$x*g.scale,clientY:g.y+$y*g.scale,button:0,buttons:type==='mousedown'?1:0}));return JSON.stringify({ok:true});})()""")
+    private fun navigation():JSONObject {
+        val origin=IntArray(2);var w=0;var h=0;ui{controller.web.getLocationOnScreen(origin);w=controller.web.width;h=controller.web.height}
+        repeat(8){device.swipe(origin[0]+w/4,origin[1]+h/3,origin[0]+w*3/4,origin[1]+h*2/3,25);SystemClock.sleep(80)}
+        ui{assertTrue(controller.ime.hasFocus());assertTrue(ViewCompat.getRootWindowInsets(controller.web)!!.isVisible(WindowInsetsCompat.Type.ime()))}
+        return js("""(()=>{const t=window.__typing,g=t.geometry,d=t.display,c=d.getCursorLayer(),b=c.getCanvas(),a=b.width&&b.height?b.getContext('2d').getImageData(0,0,b.width,b.height).data:[],x=g.x+d.cursorX*g.scale,y=g.y+d.cursorY*g.scale;return JSON.stringify({state:t.state,reachable:x>=0&&x<=g.vw&&y>=0&&y<=g.vh,cursorDrawn:c.getElement().parentElement!==null&&a.some((v,i)=>i%4===3&&v>0),input:window.inputDiagnostics().motionChanges>0});})()""").also{assertTrue(it.getBoolean("reachable"));assertTrue(it.getBoolean("cursorDrawn"));assertTrue(it.getBoolean("input"));assertEquals("paused",it.getString("state"))}
+    }
+    private fun continuous(label:String):JSONObject {
+        // Test-only color oracle: measures the REAL native caret throughout entry.
+        // The production detector has no knowledge of this color, oracle or coordinates.
+        js("""(()=>{window.__continuous={samples:0,visible:0,centered:0,offscreen:0,maxError:0,maxDriftMs:0};let drift=0;const canvas=document.createElement('canvas');window.__continuousTimer=setInterval(()=>{const t=window.__typing,g=t.geometry,w=t.display.getWidth(),h=t.display.getHeight(),a=GuacCaret.capture(t.display,{x:0,y:0,w,h},canvas).data;const bars=[];
+        for(let x=0;x<w;x++){let start=-1;for(let y=0;y<=h;y++){const i=(y*w+x)*4,on=y<h&&a[i]>180&&a[i+1]<80&&a[i+2]>180&&a[i+3]>200;if(on&&start<0)start=y;if(!on&&start>=0){if(y-start>=8&&y-start<=48){const prior=bars.find(b=>b.y===start&&b.h===y-start&&b.x+b.w===x);if(prior)prior.w++;else bars.push({x,y:start,w:1,h:y-start});}start=-1;}}}
+        const candidates=bars.filter(b=>b.w<=4),r=window.__continuous;r.samples++;if(candidates.length===1){const b=candidates[0];r.visible++;const x=g.x+(b.x+b.w/2)*g.scale,y=g.y+(b.y+b.h/2)*g.scale,error=Math.hypot(x-g.vw/2,y-g.vh/2);r.maxError=Math.max(r.maxError,error);if(error<=2){r.centered++;drift=0;}else{if(!drift)drift=performance.now();r.maxDriftMs=Math.max(r.maxDriftMs,performance.now()-drift);}if(x<0||x>g.vw||y<0||y>g.vh)r.offscreen++;}else{r.unmeasurable=(r.unmeasurable||0)+1;r[candidates.length?"ambiguous":"absent"]=(r[candidates.length?"ambiguous":"absent"]||0)+1;drift=0;}
+        },100);window.__disposeOracle=()=>{clearInterval(window.__continuousTimer);canvas.width=canvas.height=0;};return JSON.stringify({ok:true});})()""")
+        for(ch in "readable caret ".repeat(12)){
+            ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)}
+            SystemClock.sleep(110)
+        }
+        return js("""(()=>{window.__disposeOracle();return JSON.stringify({...window.__continuous,state:window.__typing.state});})()""").also{android.util.Log.i("CaretLab","$label $it")}
+    }
     private fun measure(label:String):JSONObject {
         // Independent full-display temporal oracle: on an otherwise idle test application,
         // the ONLY changed pixels must form one small blinking rectangle. This oracle
@@ -53,20 +75,30 @@ class CaretLabTest {
             ui{controller.configure(DesktopSettings(args.getString("automatic")=="true",1920,1080));controller.command("fit")}
             js("""(()=>{const original=GuacTyping.prototype.tick;GuacTyping.prototype.tick=function(){window.__typing=this;return original.call(this);};return JSON.stringify({ok:true});})()""")
             SystemClock.sleep(600)
+            val mode=args.getString("viewMode")?:"fit"
+            ui{controller.command(when(mode){"actual"->"one";"custom"->"fill";else->mode});if(mode=="custom")controller.command(JSONObject().put("type","zoom").put("factor",2));controller.command(JSONObject().put("type","pan").put("x",-100).put("y",-100))}
+            // Select Fill/other requested viewing mode BEFORE the remote click, and
+            // navigate to the top-left field using ordinary pan, as a user can.
             // Ordinary remote click at the known test application's field, only a search
             // seed. The oracle above independently measures the ACTUAL rendered caret.
             val x=args.getString("clickX")?.toInt()?:200;val y=args.getString("clickY")?.toInt()?:100
             js("""(()=>{const t=window.__typing,g=t.geometry,p=document.querySelector('.input-plane'),r=p.getBoundingClientRect();const x=g.x+$x*g.scale,y=g.y+$y*g.scale;for(const type of ['mousemove','mousedown','mouseup'])p.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,button:0,buttons:type==='mousedown'?1:0}));return JSON.stringify({ok:true});})()""")
-            if(application=="browser"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(108);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF53)}
-            val mode=args.getString("viewMode")?:"fit";ui{controller.command(when(mode){"actual"->"one";"custom"->"fill";else->mode});if(mode=="custom")controller.command(JSONObject().put("type","zoom").put("factor",2));controller.command(JSONObject().put("type","typingExperimental").put("enabled",true));controller.keyboard()}
+            if(application=="browser"){ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(108);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)}
+            ui{controller.command(JSONObject().put("type","typingExperimental").put("enabled",true));controller.keyboard()}
             SystemClock.sleep(4000);results+="opening "+measure("$application opening")
+            if(args.getString("continuous")=="true")results+="continuous "+continuous(application)
             text("caret sample ");SystemClock.sleep(700);results+="text "+measure("$application text")
             for(k in listOf(0xFF51,0xFF51,0xFF50,0xFF57,0xFF08))key(k)
             SystemClock.sleep(400);results+="navigation "+measure("$application navigation")
             if(application!="browser"){key(0xFF0D);text("second line ");results+="newline "+measure("$application newline")}
             text("readable local typing ".repeat(12));SystemClock.sleep(500);results+="long "+measure("$application long")
+            results+="mouseNavigation "+navigation()
+            ui{controller.command("fit")};remoteClick(if(application=="textarea")100 else x,if(application=="textarea")580 else y)
+            SystemClock.sleep(800);ui{assertTrue("Remote click stole keyboard focus",controller.ime.hasFocus())}
+            text("new focus ");results+="clickedField "+measure("$application clicked field")
             ui{controller.command(JSONObject().put("type","pan").put("x",1).put("y",0))};SystemClock.sleep(300)
             assertEquals("paused",js("JSON.stringify({state:window.__typing.state})").getString("state"))
+            text("resume ");SystemClock.sleep(300);results+="typingResume "+measure("$application typing resume")
             ui{controller.keyboard()};SystemClock.sleep(3000);results+="resume "+measure("$application resume")
             ui{controller.hideKeyboard()};SystemClock.sleep(800);assertEquals("closed",js("JSON.stringify({state:window.__typing.state})").getString("state"))
             ui{model.live.disconnect()};waitFor("Authenticated Connections"){model.remote==null&&!model.remoteClosing};assertNotNull(model.session)

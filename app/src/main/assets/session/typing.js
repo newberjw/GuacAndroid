@@ -10,11 +10,21 @@ class GuacTyping {
     arm(point){
         const g=this.geometry;
         this.anchor=g.typingSession&&g.typingManual?g.remote(g.vw/2,g.vh/2):point?{...point}:null;
-        g.beginTyping();this.detector.reset();this.roi=null;this.caretZoomed=false;this.zoomed=false;this.armed=true;this.settle();
+        g.beginTyping();this.detector.reset();this.roi=null;this.searchPoint=this.anchor;this.caretZoomed=false;this.zoomed=false;this.pendingCenter=true;this.armed=true;this.settle();
     }
     ime(visible){if(visible===this.visible)return;this.visible=visible;this.settle();}
-    settle(){this.settled=performance.now()+280;}
-    click(point){this.anchor={...point};if(this.visible){this.geometry.beginTyping();this.detector.reset();this.roi=null;this.settle();}}
+    settle(){this.settled=performance.now()+280;if(!this.geometry.typingManual)this.pendingCenter=true;}
+    click(point){this.anchor={...point};this.searchPoint=this.anchor;if(this.visible){this.geometry.beginTyping();this.detector.reset();this.roi=null;this.pendingCenter=true;this.settle();}}
+    gesture(active){this.touching=active;if(!active&&this.resumePending){this.resumePending=false;this.input();}}
+    navigation(){if(!this.geometry.typingSession)return;this.geometry.suspendTyping();this.pendingCenter=false;this.zoomed=true;this.status('paused');}
+    input(){
+        if(!this.visible||!this.armed||!this.experimental)return;
+        if(this.touching){this.resumePending=true;return;}
+        // A key gives tracking permission, not a position. Only fresh pixel evidence
+        // may reclaim the view. Never recenter the historical click on text input.
+        if(this.geometry.typingManual){this.geometry.typingManual=false;this.zoomed=true;this.detector.reset();this.roi=null;this.status('searching');}
+        this.pendingCenter=false;
+    }
     enable(value){this.experimental=value;this.clear();this.notify(this.state,value);if(this.visible)this.arm(this.anchor);}
     clear(){this.detector.reset();this.canvas.width=this.canvas.height=0;}
     pause(){if(!this.geometry.typingSession)return;this.geometry.typingManual=true;this.geometry.typingPoint=null;this.clear();this.status('paused');}
@@ -26,11 +36,12 @@ class GuacTyping {
         this.wasVisible=true;
         if(!this.ready()){this.clear();this.status('paused');return;}
         const g=this.geometry;if(g.typingManual){this.clear();this.status('paused');return;}
+        if(this.touching)return;
         const size=g.w+','+g.h;if(size!==this.remoteSize){this.remoteSize=size;this.roi=null;this.clear();}
         if(!this.anchor){this.status('no-target');return;}
         if(!this.zoomed){g.centerTyping(this.anchor,18,true);this.zoomed=true;this.paint();}
-        if(!this.experimental){g.centerTyping(this.anchor);this.paintIfChanged();this.status('anchor');return;}
-        const p=this.detector.target||this.anchor,w=Math.min(768,g.w),h=Math.min(384,g.h);
+        if(!this.experimental){if(this.pendingCenter){g.centerTyping(this.anchor);this.paintIfChanged();this.pendingCenter=false;}this.status('anchor');return;}
+        const p=this.detector.target||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(384,g.h);
         // Keep sampling origin fixed while a candidate remains in this region. Moving the
         // viewport does not move the remote pixels and cannot create a false blink.
         if(!this.roi||this.roi.w!==w||this.roi.h!==h||p.x<this.roi.x+30||p.x>this.roi.x+w-30||p.y<this.roi.y+30||p.y>this.roi.y+h-30){
@@ -38,7 +49,7 @@ class GuacTyping {
         }
         try{
             const target=this.detector.sample(GuacCaret.capture(this.display,this.roi,this.canvas),this.roi,performance.now());
-            if(target&&this.detector.state==='tracking'){g.centerTyping({x:target.x+target.w/2,y:target.y+target.h/2},target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();}
+            if(target&&this.detector.state==='tracking'){this.searchPoint={x:target.x+target.w/2,y:target.y+target.h/2};g.centerTyping(this.searchPoint,target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();}
             this.status(this.detector.state);
         }catch(_){this.detector.reset();this.status('unavailable');}
     }

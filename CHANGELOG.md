@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.7 — local keyboard-navigation candidate
+
+- Preserve 1.0.6's keyboard-opening magnification and initial centering. Restore trackpad edge-follow while the Android keyboard is open, including paused or unavailable typing detection.
+- Give pointer motion, scrolling, pan and zoom control of the view. Stop repeatedly recentering the old click; keep native keyboard focus during WebView gestures. A new click replaces the selected typing target. Typing may resume experimental following only with fresh pixel evidence.
+- Investigate touching glyph/caret regions and short loss recovery in the local experimental detector. **Continuous real-application caret tracking remains unfinished; the detector stays off by default.**
+- Add keyboard-open navigation regressions and continuous, independent rendered-caret measurements in the disposable lab. See [actual validation and the phone checklist](docs/TYPING-NAVIGATION-1.0.7.md).
+
+The preceding [1.0.6 typing-view candidate](docs/TYPING-FOCUS-1.0.6.md) introduced magnification, temporary edge centering and the opt-in detector. All candidates retain their original history; this is not a publication.
+
 ## 1.0.5 — local phone-feedback candidate
 
 - Keep the last clicked remote area visible when Show Keyboard resizes the viewport. Manual pan/zoom overrides the limited focus aid; generic caret following is not available from stock pixel/mouse information.

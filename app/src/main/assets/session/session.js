@@ -39,7 +39,7 @@
     document.getElementById('screen').appendChild(display.getElement());
     let pointerSpeed=1, foreground=true, audioEnabled=true;
     let mode = 'trackpad', helper = null, mouse = null, plane = null;
-    const keys=new GuacKeys((down,key)=>{if(inputReady())client.sendKeyEvent(down,key);}, held=>post('modifiers',{held}));
+    const keys=new GuacKeys((down,key)=>{if(inputReady()){if(down&&(key<0xFFE1||key>0xFFEE))typing.input();client.sendKeyEvent(down,key);}}, held=>post('modifiers',{held}));
     let dragging = false, activeInput = 0, connected = false, pointer = {x:0,y:0};
     let lastClick=null;
     const typing=new GuacTyping(geometry,display,paint,(state,experimental)=>post('typingStatus',{state,experimental}),()=>foreground&&inputReady());
@@ -67,6 +67,7 @@
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
     const scrolling=new GuacScroll(direction=>{
         if(!inputReady()||!foreground)return;
+        typing.navigation();
         const state=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,direction<0,direction>0);
         client.sendMouseState(state);state.up=state.down=false;client.sendMouseState(state);
     });
@@ -219,6 +220,12 @@
         const epoch=++activeInput;
         plane?.remove(); helper=mouse=null;
         plane=document.createElement('div');plane.className='input-plane';viewport.appendChild(plane);planeLayout();
+        typing.gesture(false);
+        plane.addEventListener('touchstart',()=>typing.gesture(true),true);
+        plane.addEventListener('touchend',e=>{if(!e.touches.length)typing.gesture(false);},true);
+        plane.addEventListener('touchcancel',()=>typing.gesture(false),true);
+        plane.addEventListener('mousedown',()=>typing.gesture(true),true);
+        plane.addEventListener('mouseup',()=>typing.gesture(false),true);
         for(const [event,counter] of [['touchstart','starts'],['touchmove','moves'],['touchend','ends'],['touchcancel','cancels']])
             plane.addEventListener(event,()=>inputMetrics[counter]++,true);
         if(mode==='pan') {
@@ -321,12 +328,13 @@
             pointer=relative?geometry.relative(pointer,x,y,pointerSpeed):{x:Math.max(0,Math.min(geometry.w-1,x/geometry.scale)),y:Math.max(0,Math.min(geometry.h-1,y/geometry.scale))};
             if(relative){helper.currentState.x=pointer.x*geometry.scale;helper.currentState.y=pointer.y*geometry.scale;}
             const moved=Math.floor(pointer.x)!==beforeX||Math.floor(pointer.y)!==beforeY;
-            if(moved)inputMetrics.motionChanges++;
+            if(moved){inputMetrics.motionChanges++;typing.navigation();}
+            if(state.up||state.down)typing.navigation();
             if(event.type==='mousedown'&&state.left){lastClick={...pointer};typing.click(lastClick);}
             client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,state.left||dragging,state.middle,state.right,state.up,state.down));
             if(moved&&display.cursorX===Math.floor(pointer.x)&&display.cursorY===Math.floor(pointer.y))inputMetrics.cursorUpdates++;
             display.showCursor(true);
-            if(relative&&!geometry.typingSession){geometry.follow(pointer.x,pointer.y);paint();}
+            if(relative&&moved){geometry.follow(pointer.x,pointer.y);paint();}
         }
         helper.onEach(['mousedown','mousemove','mouseup'],e=>{if(!e.state.up&&!e.state.down)forward(e,mode==='trackpad');});
         mouse.onEach(['mousedown','mousemove','mouseup'],e=>forward(e,false));
@@ -430,8 +438,9 @@
                 const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,command.right===true,false,false);
                 s.left=!command.right; client.sendMouseState(s); s.left=s.right=false; client.sendMouseState(s); break;
             }
-            case 'drag': dragging=!dragging; client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,dragging,false,false,false,false)); break;
+            case 'drag': typing.navigation();dragging=!dragging; client.sendMouseState(new Guacamole.Mouse.State(pointer.x,pointer.y,dragging,false,false,false,false)); break;
             case 'scroll': {
+                typing.navigation();
                 scrolling.cancel();
                 const s=new Guacamole.Mouse.State(pointer.x,pointer.y,false,false,false,command.up,!command.up);
                 client.sendMouseState(s); s.up=s.down=false; client.sendMouseState(s); break;

@@ -4,7 +4,7 @@
 'use strict';
 class GuacCaret {
     constructor(){this.reset();}
-    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.lastSeen=0;this.state='searching';}
+    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.lastSeen=0;this.state='searching';}
     shape(w,h){return w<=4&&h>=8&&h<=48?'bar':w>=4&&w<=28&&h>=8&&h<=40&&w/h<=1.5?'block':w>=4&&w<=28&&h<=3?'underline':null;}
     sample(image,origin,now) {
         const {width:w,height:h,data}=image,n=w*h;
@@ -34,24 +34,27 @@ class GuacCaret {
         const blinking=this.hypotheses.filter(v=>v.hits>=3&&now-v.first>=350&&now-v.last<900);
         let candidates=[];
         if(blinking.length===1)candidates=[blinking[0]];
-        const old=this.target;
+        const old=this.target||(this.model&&now-this.lastSeen<3000?this.model:null);
         let visibleBar=false;
-        if(this.target?.kind==='bar'&&changed&&changed<12000){
+        if(old?.kind==='bar'&&this.model){
             // Find a full-height, high-contrast bar that actually changed or remains at the
             // confirmed location. No character counts, mouse images or hidden fixture hints.
-            const bars=[],th=this.target.h;
+            const bars=[],th=this.model.h;
             for(let x=3;x<w-3;x++){let start=-1;
                 for(let y=0;y<=h;y++){
-                    const p=y*w+x,v=gray[p],bar=y<h&&Math.abs(v-gray[p-3])>65&&Math.abs(v-gray[p+3])>65&&Math.abs(gray[p-3]-gray[p+3])<25;
+                    // A neighboring glyph often touches one side of the caret. Require
+                    // the learned solid ink and full height, with contrast on EITHER
+                    // side. Requiring two empty sides fragmented real typed carets.
+                    const p=y*w+x,v=gray[p],bar=y<h&&Math.abs(v-this.model.ink)<=24&&(Math.abs(v-gray[p-3])>65||Math.abs(v-gray[p+3])>65);
                     if(bar&&start<0)start=y;
                     if(!bar&&start>=0){const hh=y-start;if(Math.abs(hh-th)<=1){let delta=0;for(let yy=start;yy<y;yy++)if(diff[yy*w+x])delta++;
                         const px=x+origin.x,py=start+origin.y;
-                        if(delta>hh*.4||(Math.abs(px-this.target.x)<=3&&Math.abs(py-this.target.y)<=1))bars.push({x:px,y:py,w:1,h:hh,kind:'bar'});
+                        if(delta>hh*.4||(Math.abs(px-old.x)<=3&&Math.abs(py-old.y)<=1))bars.push({x:px,y:py,w:1,h:hh,kind:'bar'});
                     }start=-1;}
                 }
             }
             const merged=[];for(const b of bars){const prior=merged.find(v=>v.y===b.y&&Math.abs(v.x+v.w-b.x)<=1);if(prior)prior.w=b.x-prior.x+1;else merged.push(b);}
-            const near=merged.filter(v=>v.w<=4&&Math.abs(v.y-this.target.y)<100&&Math.abs(v.x-this.target.x)<600);
+            const near=merged.filter(v=>v.w<=4&&Math.abs(v.y-old.y)<100&&Math.abs(v.x-old.x)<600);
             if(near.length===1){candidates=near;visibleBar=true;}
             else if(near.length>1){candidates=[];this.state='ambiguous';}
         }
@@ -63,12 +66,16 @@ class GuacCaret {
         if(blinking.length>1){candidates=[];this.state='ambiguous';}
         if(candidates.length===1){
             const next=candidates[0];
-            if(this.target&&(Math.abs(next.x-this.target.x)>2||Math.abs(next.y-this.target.y)>2))this.hypotheses=this.hypotheses.filter(v=>Math.abs(v.x-next.x)<2&&Math.abs(v.y-next.y)<2);
+            if(old&&(Math.abs(next.x-old.x)>2||Math.abs(next.y-old.y)>2))this.hypotheses=this.hypotheses.filter(v=>Math.abs(v.x-next.x)<2&&Math.abs(v.y-next.y)<2);
             this.target={...next};this.lastSeen=now;this.state='tracking';
+            const x=Math.max(3,Math.min(w-4,Math.floor(next.x-origin.x+next.w/2))),y=Math.max(0,Math.min(h-1,Math.floor(next.y-origin.y+next.h/2))),p=y*w+x;
+            const contrast=(a)=>Math.max(Math.abs(a[p]-a[p-3]),Math.abs(a[p]-a[p+3]));
+            const ink=visibleBar?this.model.ink:(contrast(gray)>contrast(this.previous)?gray[p]:this.previous[p]);
+            this.model={...next,ink};
         }
         else if(now-this.lastSeen>1400){this.target=null;this.state=blinking.length>1?'ambiguous':'lost';}
         // During a broad repaint/scroll, old coordinates are not a confirmed moving caret.
-        if(changed>=12000){this.target=null;this.hypotheses=[];this.state='lost';}
+        if(changed>=12000&&!visibleBar){this.target=null;this.hypotheses=[];this.state='lost';}
         this.previous=gray;return this.target;
     }
 }

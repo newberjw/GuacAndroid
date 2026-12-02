@@ -63,6 +63,52 @@ test('a new glyph touching the moving caret must not fragment its full-height st
  const found=d.sample(frame([{x:119,y:32,w:6,h:14},{x:125,y:30,w:2,h:18}]),{x:0,y:0},2500);
  assert.equal(d.state,'tracking');assert.equal(found?.x,125);assert.equal(found?.h,18);
 });
+
+test('an unrelated moving stroke cannot steal an established stationary caret',()=>{
+ const d=new Caret(),caret={x:30,y:30,w:2,h:18};acquire(d,caret);
+ for(let i=0;i<6;i++){
+  const target=d.sample(frame([caret,{x:180+i*10,y:90,w:2,h:18}]),{x:0,y:0},2500+i*180);
+  if(d.state==='tracking')assert.equal(target.x,caret.x);
+ }
+});
+
+test('historical blink evidence cannot reacquire a stroke absent from the current frame',()=>{
+ const d=new Caret(),r={x:80,y:30,w:2,h:18};acquire(d,r);
+ // The latest acquired sample is the OFF half of the blink. Simulate expiration
+ // of ownership while its hypothesis is still within the old 900 ms window.
+ d.target=d.model=null;d.state='lost';
+ const found=d.sample(frame([{...r,x:130}]),{x:0,y:0},2500);
+ assert.equal(found,null);assert.notEqual(d.state,'tracking');
+});
+
+test('region shrink and translation preserve overlapping temporal evidence without inventing motion',()=>{
+ const d=new Caret(),r={x:180,y:60,w:2,h:18};acquire(d,r);
+ const crop=(image,x,y,w,h)=>{const data=new Uint8ClampedArray(w*h*4);for(let j=0;j<h;j++)data.set(image.data.subarray(((j+y)*image.width+x)*4,((j+y)*image.width+x+w)*4),j*w*4);return {width:w,height:h,data};};
+ for(let i=0;i<8;i++){
+  const p={...r,x:180+i*10},origin={x:100+i*3,y:30};
+  const target=d.sample(crop(frame([p]),origin.x,origin.y,240,96),origin,2520+i*120);
+  assert.equal(d.state,'tracking');assert.equal(target.x,p.x);
+ }
+});
+
+test('scroll acquisition requires unique background translation around one stationary stroke',()=>{
+ const make=(offset,duplicate=false,staticText=false)=>{
+  const rects=[{x:270,y:30,w:2,h:22}];if(duplicate)rects.push({x:240,y:30,w:2,h:22});
+  // Irregular synthetic glyph strokes translated as pixels, independent of the
+  // detector. No coordinate or shift is passed to production detection.
+  for(let i=0;i<40;i++){const x=35+i*11+(i*i%7)-offset;if(x>20&&x<350)rects.push({x,y:34+(i%3),w:2+i%4,h:12-i%5});}
+  if(staticText)for(let i=0;i<30;i++)rects.push({x:20+i*11,y:90,w:2,h:18});
+  return frame(rects);
+ };
+ const d=new Caret();let found=0;
+ for(let i=0;i<8;i++){const target=d.sample(make(i*7),{x:0,y:0},i*120);if(d.state==='tracking'){assert.equal(target.x,270);found++;}}
+ assert.ok(found>=4,`Only ${found} scrolling samples acquired`);
+ const ambiguous=new Caret();for(let i=0;i<8;i++)ambiguous.sample(make(i*7,true),{x:0,y:0},i*120);
+ assert.notEqual(ambiguous.state,'tracking');
+ const quiet=new Caret();let verified=0;
+ for(let i=0;i<12;i++){const target=quiet.sample(make(Math.floor(i/2)*7,false,true),{x:0,y:0},i*120);if(quiet.state==='tracking'){assert.equal(target.x,270);verified++;}}
+ assert.ok(verified>=4,'Static text and intervening quiet frames consumed acquisition evidence');
+});
 test('bounded compositor includes nested visible layers and transforms, excludes mouse sibling, rejects unsupported groups',()=>{
  const drawn=[],matrices=[],clips=[];
  const ctx={globalAlpha:1,clearRect(){},save(){},restore(){},translate(){},transform(...m){matrices.push(m)},beginPath(){},rect(...r){clips.push(r)},clip(){},drawImage(c){drawn.push(c)},getImageData(){return frame()}};

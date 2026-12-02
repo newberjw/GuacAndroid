@@ -11,17 +11,30 @@ class GuacTyping {
         this.revision=(this.revision||0)+1;
         if(!this.armed||!this.visible||!this.experimental)return;
         if(this.frameTask!=null)return;
-        this.frameTask=setTimeout(()=>{this.frameTask=null;this.tick();},Math.max(0,33-(performance.now()-(this.sampleTime||0))));
+        const epoch=this.epoch;
+        this.frameTask=setTimeout(()=>{this.frameTask=null;if(epoch===this.epoch)this.tick();},Math.max(0,33-(performance.now()-(this.sampleTime||0))));
     }
     status(state){if(this.state!==state){this.state=state;this.notify(state,this.experimental);}}
     arm(point){
+        if(this.stopped)return;
         const g=this.geometry;
-        this.anchor=g.typingSession&&g.typingManual?g.remote(g.vw/2,g.vh/2):point?{...point}:null;
-        g.beginTyping();this.detector.reset();this.roi=null;this.searchPoint=this.anchor;this.caretZoomed=false;this.zoomed=false;this.pendingCenter=true;this.armed=true;this.settle();
+        const manual=g.typingSession&&g.typingManual;
+        const same=point&&this.anchor&&point.x===this.anchor.x&&point.y===this.anchor.y;
+        // Retain a search location, never evidence. Closing/reopening must not
+        // drag a multiline search back to the historical click. A new click wins.
+        const seed=manual?g.remote(g.vw/2,g.vh/2):same&&this.searchPoint?this.searchPoint:point;
+        this.anchor=point?{...point}:null;this.searchPoint=seed?{...seed}:null;
+        g.beginTyping();this.clear();this.resumePending=false;this.caretZoomed=false;this.zoomed=false;this.pendingCenter=true;this.armed=true;this.settle();
     }
-    ime(visible){if(visible===this.visible)return;this.visible=visible;this.settle();}
+    ime(visible){
+        if(this.stopped||visible===this.visible)return;this.visible=visible;
+        // Android can hide and restore the focused IME during rotation without
+        // another Show Keyboard command. Re-arm from fresh evidence on return.
+        if(visible&&!this.armed&&this.anchor){const manual=this.closedManual;this.arm(this.anchor);if(manual)this.navigation();}
+        this.settle();
+    }
     settle(){this.settled=performance.now()+280;if(!this.geometry.typingManual)this.pendingCenter=true;}
-    click(point){this.anchor={...point};this.searchPoint=this.anchor;if(this.visible){this.geometry.beginTyping();this.detector.reset();this.roi=null;this.pendingCenter=true;this.settle();}}
+    click(point){this.anchor={...point};this.searchPoint={...point};this.clear();this.resumePending=false;this.caretZoomed=false;if(this.visible){this.geometry.beginTyping();this.pendingCenter=true;this.settle();}}
     gesture(active){this.touching=active;if(!active&&this.resumePending){this.resumePending=false;this.input();}}
     navigation(){if(!this.geometry.typingSession)return;this.geometry.suspendTyping();this.pendingCenter=false;this.zoomed=true;this.status('paused');}
     input(){
@@ -29,13 +42,13 @@ class GuacTyping {
         if(this.touching){this.resumePending=true;return;}
         // A key gives tracking permission, not a position. Only fresh pixel evidence
         // may reclaim the view. Never recenter the historical click on text input.
-        if(this.geometry.typingManual){this.geometry.typingManual=false;this.zoomed=true;this.detector.reset();this.roi=null;this.status('searching');}
+        if(this.geometry.typingManual){this.geometry.typingManual=false;this.zoomed=true;this.clear();this.status('searching');}
         this.pendingCenter=false;
     }
     enable(value){this.experimental=value;this.clear();this.notify(this.state,value);if(this.visible)this.arm(this.anchor);}
-    clear(){this.detector.reset();this.sampled=-1;this.canvas.width=this.canvas.height=0;}
+    clear(){this.epoch=(this.epoch||0)+1;clearTimeout(this.frameTask);this.frameTask=null;this.detector.reset();this.roi=null;this.sampled=-1;this.canvas.width=this.canvas.height=0;}
     pause(){if(!this.geometry.typingSession)return;this.geometry.typingManual=true;this.geometry.typingPoint=null;this.clear();this.status('paused');}
-    close(){this.armed=false;this.clear();this.geometry.endTyping();this.paint();this.status('closed');}
+    close(){this.closedManual=this.geometry.typingManual;this.armed=false;this.resumePending=false;this.clear();this.geometry.endTyping();this.paint();this.status('closed');}
     stop(){this.stopped=true;clearInterval(this.timer);clearTimeout(this.frameTask);this.detector.reset();this.canvas.width=this.canvas.height=0;}
     tick(){
         if(!this.armed||performance.now()<this.settled)return;
@@ -46,19 +59,23 @@ class GuacTyping {
         if(this.touching)return;
         const size=g.w+','+g.h;if(size!==this.remoteSize){this.remoteSize=size;this.roi=null;this.clear();}
         if(!this.anchor){this.status('no-target');return;}
-        if(!this.zoomed){g.centerTyping(this.anchor,18,true);this.zoomed=true;this.paint();}
+        if(!this.zoomed){g.centerTyping(this.searchPoint||this.anchor,18,true);this.zoomed=true;this.paint();}
         if(!this.experimental){if(this.pendingCenter){g.centerTyping(this.anchor);this.paintIfChanged();this.pendingCenter=false;}this.status('anchor');return;}
         // Analyze completed display revisions, not repeated snapshots of the same
         // image. Coalesce high frame rates to a bounded 30 samples/second.
         const revision=this.revision||0;
         if(this.sampled===revision||performance.now()-(this.sampleTime||0)<33){this.detector.expire(performance.now());this.status(this.detector.state);return;}
         this.sampled=revision;this.sampleTime=performance.now();
-        const p=this.detector.target||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(384,g.h);
+        const p=this.detector.target||this.searchPoint||this.anchor,w=Math.min(768,g.w),h=Math.min(this.detector.model&&performance.now()-this.detector.lastSeen<3000?192:384,g.h);
         // Keep sampling origin fixed while a candidate remains in this region. Moving the
         // viewport does not move the remote pixels and cannot create a false blink.
-        if(!this.roi||this.roi.w!==w||this.roi.h!==h||p.x<this.roi.x+30||p.x>this.roi.x+w-30||p.y<this.roi.y+30||p.y>this.roi.y+h-30){
-            this.roi={x:Math.max(0,Math.min(g.w-w,Math.floor(p.x-w/2))),y:Math.max(0,Math.min(g.h-h,Math.floor(p.y-h/2))),w,h};
-        }
+        const prior=this.roi;
+        // Resize each axis independently: reducing capture height must not shift
+        // the horizontal window and cut off the beginning of the active field.
+        const seedX=!prior&&Math.abs(p.x-this.anchor.x)<w-64?(p.x+this.anchor.x)/2:p.x;
+        const x=prior&&prior.w===w&&p.x>=prior.x+30&&p.x<=prior.x+w-30?prior.x:Math.max(0,Math.min(g.w-w,Math.floor(seedX-w/2)));
+        const y=prior&&prior.h===h&&p.y>=prior.y+64&&p.y<=prior.y+h-64?prior.y:Math.max(0,Math.min(g.h-h,Math.floor(p.y-h/2)));
+        this.roi={x,y,w,h};
         try{
             const target=this.detector.sample(GuacCaret.capture(this.display,this.roi,this.canvas),this.roi,performance.now());
             if(target&&this.detector.state==='tracking'){this.searchPoint={x:target.x+target.w/2,y:target.y+target.h/2};g.centerTyping(this.searchPoint,target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();}

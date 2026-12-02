@@ -49,6 +49,8 @@ const server=process.env.FIXTURE_TLS_KEY&&process.env.FIXTURE_TLS_CERT
   ? require('node:https').createServer({key:fs.readFileSync(process.env.FIXTURE_TLS_KEY),cert:fs.readFileSync(process.env.FIXTURE_TLS_CERT)},handler)
   : http.createServer(handler);
 server.on('upgrade',(req,socket)=>{
+  const fileDelay=Math.max(0,Math.min(200,Number(process.env.FIXTURE_FILE_ACK_DELAY_MS)||0));
+  const fileReply=fn=>{if(fileDelay)setTimeout(()=>{if(!socket.destroyed)fn();},fileDelay);else fn();};
   if(req.headers['sec-websocket-protocol']!=='guacamole'){socket.destroy();return;}
   if(!tokens.has(new URL(req.url,'http://fixture').searchParams.get('token'))){socket.end('HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 0\r\n\r\n');return;}
   sockets.add(socket);state.opens++;state.active=sockets.size;state.maxActive=Math.max(state.maxActive,state.active);const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -92,11 +94,11 @@ server.on('upgrade',(req,socket)=>{
     if(op==='get'&&args[0]==='1'&&args[1]==='/'){listing=true;send('body',1,41,'application/vnd.glyptodon.guacamole.stream-index+json','/');}
     if(op==='ack'&&args[0]==='41'&&Number(args[2])===0&&listing){listing=false;send('blob',41,Buffer.from('{}').toString('base64'));send('end',41);}
     if(op==='put'&&args[0]==='1'){uploadStream=args[1];uploadDigest=crypto.createHash('sha256');state.uploadBytes=0;state.uploadHash='';send('ack',uploadStream,'OK',0);}
-    if(op==='blob'&&args[0]===uploadStream){const bytes=Buffer.from(args[1],'base64');state.uploadBytes+=bytes.length;if(state.uploadBytes>2*1024*1024){send('ack',uploadStream,'Limit',0x31D);uploadStream=null;}else{uploadDigest.update(bytes);send('ack',uploadStream,'OK',0);}}
+    if(op==='blob'&&args[0]===uploadStream){const bytes=Buffer.from(args[1],'base64');state.uploadBytes+=bytes.length;if(state.uploadBytes>2*1024*1024){send('ack',uploadStream,'Limit',0x31D);uploadStream=null;}else{uploadDigest.update(bytes);const id=uploadStream;fileReply(()=>{if(uploadStream===id)send('ack',id,'OK',0);});}}
     if(op==='end'&&args[0]===uploadStream){state.uploadHash=uploadDigest.digest('hex');uploadStream=null;uploadDigest=null;}
     if(op==='ack'&&args[0]==='40'&&fileActive){
       if(Number(args[2])!==0){state.fileCancelled=true;fileActive=false;}
-      else if(fileOffset<2*1024*1024){const chunk=Buffer.alloc(4096);for(let i=0;i<chunk.length;i++)chunk[i]=(fileOffset+i)%251;send('blob',40,chunk.toString('base64'));fileOffset+=chunk.length;state.fileBytes=fileOffset;}
+      else if(fileOffset<2*1024*1024){fileReply(()=>{if(!fileActive)return;const chunk=Buffer.alloc(4096);for(let i=0;i<chunk.length;i++)chunk[i]=(fileOffset+i)%251;send('blob',40,chunk.toString('base64'));fileOffset+=chunk.length;state.fileBytes=fileOffset;});}
       else{send('end',40);fileActive=false;}
     }
     if(op==='sync')state.syncAcks++;

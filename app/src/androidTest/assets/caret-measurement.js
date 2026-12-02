@@ -12,6 +12,7 @@
             const stable=before&&after&&p.stamp-before.mono<30&&after.mono-p.stamp<30&&group.every(r=>r.x===before.x&&r.y===before.y&&r.h===before.h&&r.w===before.w&&r.uncertainty<20);
             if(!stable){p.s.referenceTransition=(p.s.referenceTransition||0)+1;return false;}
             const r=before,a=p.image.data,w=p.image.width,h=p.image.height;
+            p.s.detectorStates??={};const stateKey=[p.state,p.trace.modelHeight,p.trace.motionHits,p.trace.scrollHits,p.trace.blinkHits].join(':');p.s.detectorStates[stateKey]=(p.s.detectorStates[stateKey]||0)+1;
             if(!group.every(r=>r.sourceColorVisible)){p.s.referenceSourceAbsent=(p.s.referenceSourceAbsent||0)+1;return false;}
             if(r.x<4||r.y<0||r.x+r.w+4>=w||r.y+r.h>=h){p.s.referenceOutside=(p.s.referenceOutside||0)+1;return false;}
             let rows=0,strict=0;
@@ -31,18 +32,30 @@
             if(s.lastPosition!==position){s.measuredMoves=(s.measuredMoves||0)+1;s.centeredMoves=(s.centeredMoves||0)+(e<=2?1:0);s.lastPosition=position;}
             if(e<=2&&s.firstCenteredMs==null)s.firstCenteredMs=p.now-s.started;
             if(e<=2){s.renderToCenteredMs??=[];s.renderToCenteredMs.push(p.renderAge);}
-            if(p.target){const error=Math.hypot(p.target.x+p.target.w/2-r.x-r.w/2,p.target.y+p.target.h/2-r.y-r.h/2);s.targetErrorMax=Math.max(s.targetErrorMax||0,error);if(error>4)s.targetMismatch=(s.targetMismatch||0)+1;}
+            if(p.target){const dx=p.target.x+p.target.w/2-r.x-r.w/2,dy=p.target.y+p.target.h/2-r.y-r.h/2,error=Math.hypot(dx,dy);s.targetErrorMax=Math.max(s.targetErrorMax||0,error);if(error>4){s.targetMismatch=(s.targetMismatch||0)+1;out.mismatches??=[];if((p.source==='after-frame'||error>100)&&out.mismatches.length<64)out.mismatches.push({phase:p.phase,source:p.source,dx,dy,age:p.renderAge,state:p.state,...p.trace});}}
             if(p.state==='tracking'&&e>8)s.trackingOffCenter=(s.trackingOffCenter||0)+1;
+            if(p.state==='tracking'&&p.target){s.referenceTracking=(s.referenceTracking||0)+1;if(e<=2){s.referenceTrackedCentered=(s.referenceTrackedCentered||0)+1;if(s.firstTrackedCenteredMs==null)s.firstTrackedCenteredMs=p.now-s.started;}}
             return false;
         });
     }
-    const tick=GuacTyping.prototype.tick,flush=d.flush,drawStream=d.drawStream,detect=GuacCaret.prototype.sample,findBars=GuacCaret.prototype.bars;
+    const tick=GuacTyping.prototype.tick,flush=d.flush,drawStream=d.drawStream,detect=GuacCaret.prototype.sample,findBars=GuacCaret.prototype.bars,capture=GuacCaret.capture,center=t.geometry.centerTyping,paint=t.paint;
+    const cost=(name,elapsed)=>{const v=out[name]??={n:0,total:0,max:0};v.n++;v.total+=elapsed;v.max=Math.max(v.max,elapsed);};
+    let productionTick=false,lastDetection=0,trace={};
+    const scrolling=GuacCaret.prototype.scrollingStroke;
+    if(scrolling&&window.__probeMode!=='none')GuacCaret.prototype.scrollingStroke=function(gray,diff,w,h,origin,bars,now){const stable=bars.filter(b=>this.previousBars.some(a=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&a.h===b.h&&a.w===b.w&&Math.abs(a.ink-b.ink)<=24)).length;const value=scrolling.apply(this,arguments);out.scrollPhases??={};const s=out.scrollPhases[out.phase]??={calls:0,manyStaticStrokes:0,acquired:0,maxStable:0};s.calls++;if(stable>16)s.manyStaticStrokes++;if(value)s.acquired++;s.maxStable=Math.max(s.maxStable,stable);return value;};
+    const pixelRead=CanvasRenderingContext2D.prototype.getImageData,drawImage=CanvasRenderingContext2D.prototype.drawImage,frame=GuacTyping.prototype.frame;
+    CanvasRenderingContext2D.prototype.getImageData=function(...args){const start=performance.now();try{return pixelRead.apply(this,args);}finally{if(productionTick)cost('readback',performance.now()-start);}};
+    CanvasRenderingContext2D.prototype.drawImage=function(...args){const start=performance.now();try{return drawImage.apply(this,args);}finally{if(productionTick)cost('compositing',performance.now()-start);}};
+    GuacTyping.prototype.frame=function(...args){out.completedFrames=(out.completedFrames||0)+1;if(this.frameTask!=null)out.coalescedFrames=(out.coalescedFrames||0)+1;return frame.apply(this,args);};
+    GuacCaret.capture=function(...args){const start=performance.now();try{return capture.apply(this,args);}finally{if(productionTick){cost('productionCapture',performance.now()-start);out.capturePixels=(out.capturePixels||0)+args[1].w*args[1].h;}}};
+    t.geometry.centerTyping=function(...args){const start=performance.now();try{return center.apply(this,args);}finally{cost('viewUpdates',performance.now()-start);}};
+    t.paint=function(...args){const start=performance.now();try{return paint.apply(this,args);}finally{cost('viewPaint',performance.now()-start);}};
     out.barCounts={};
     GuacCaret.prototype.bars=function(...args){const value=findBars.apply(this,args);if(args[1]>400){out.barCounts[value.length]=(out.barCounts[value.length]||0)+1;}return value;};
     out.analysis={n:0,total:0,max:0};out.states={loss:0,tracking:0};
-    GuacCaret.prototype.sample=function(...args){const start=performance.now(),prior=this.state;try{return detect.apply(this,args);}finally{const cost=performance.now()-start;out.analysis.n++;out.analysis.total+=cost;out.analysis.max=Math.max(out.analysis.max,cost);if(prior!==this.state){if(this.state==='tracking')out.states.tracking++;if(prior==='tracking')out.states.loss++;}}};
+    GuacCaret.prototype.sample=function(...args){const start=performance.now(),prior=this.state,old=this.target&&{...this.target};if(lastDetection)cost('detectionIntervals',start-lastDetection);lastDetection=start;try{return detect.apply(this,args);}finally{const elapsed=performance.now()-start;out.analysis.n++;out.analysis.total+=elapsed;out.analysis.max=Math.max(out.analysis.max,elapsed);trace={prior,moveX:old&&this.target?this.target.x-old.x:null,moveY:old&&this.target?this.target.y-old.y:null,motionHits:this.motion?.hits||0,scrollHits:this.scroll?.hits||0,modelHeight:this.model?.h||0,blinkHits:Math.max(0,...this.hypotheses.map(h=>h.hits)),height:this.target?.h||0};if(prior!==this.state){if(this.state==='tracking')out.states.tracking++;if(prior==='tracking')out.states.loss++;}}};
     out.formats={};d.drawStream=function(layer,x,y,stream,mime){out.formats[mime]=(out.formats[mime]||0)+1;return drawStream.apply(this,arguments);};
-    GuacTyping.prototype.tick=function(...args){const start=performance.now(),g=this.geometry,before=g.x+','+g.y+','+g.scale;try{return tick.apply(this,args);}finally{const cost=performance.now()-start;out.ticks.n++;out.ticks.total+=cost;out.ticks.max=Math.max(out.ticks.max,cost);if(this.state==='tracking'&&before!==g.x+','+g.y+','+g.scale)sample('tracker');}};
+    GuacTyping.prototype.tick=function(...args){const start=performance.now(),g=this.geometry,before=g.x+','+g.y+','+g.scale;productionTick=true;try{return tick.apply(this,args);}finally{productionTick=false;const cost=performance.now()-start;out.ticks.n++;out.ticks.total+=cost;out.ticks.max=Math.max(out.ticks.max,cost);if(this.state==='tracking'&&before!==g.x+','+g.y+','+g.scale)sample('tracker');}};
     function sample(source){
         if(!active||window.__probeMode==='none')return;
         const now=performance.now(),key=out.phase+'-'+source;
@@ -71,12 +84,12 @@
         }
         if(!points.length)s.noColor++;else if(!bars.length)s.fragmented++;else if(bars.length>1)s.ambiguous++;
         if(bars.length===1){s.visible++;const g=t.geometry,b=bars[0],x=g.x+b.x*g.scale,y=g.y+b.y*g.scale,e=Math.hypot(x-g.vw/2,y-g.vh/2);s.maxError=Math.max(s.maxError,e);if(e<=2)s.centered++;if(x<0||x>g.vw||y<0||y>g.vh)s.offscreen++;}
-        const g=t.geometry;pending.push({image,stamp:remoteStamp,now,renderAge:now-lastFrame,s,state:t.state,target:t.detector.target&&{...t.detector.target},roi:t.roi&&{...t.roi},g:{x:g.x,y:g.y,scale:g.scale,vw:g.vw,vh:g.vh}});if(pending.length>24){const p=pending.shift();p.s.referenceOverflow=(p.s.referenceOverflow||0)+1;}aligned();
+        const g=t.geometry;pending.push({image,stamp:remoteStamp,now,source,phase:out.phase,renderAge:now-lastFrame,s,state:t.state,trace:{...trace},target:t.detector.target&&{...t.detector.target},roi:t.roi&&{...t.roi},g:{x:g.x,y:g.y,scale:g.scale,vw:g.vw,vh:g.vh}});if(pending.length>24){const p=pending.shift();p.s.referenceOverflow=(p.s.referenceOverflow||0)+1;}aligned();
         if(t.state==='tracking')s.tracking++;
         const capture=captured-now,scan=performance.now()-captured;s.captureTotal+=capture;s.captureMax=Math.max(s.captureMax,capture);s.scanTotal+=scan;s.scanMax=Math.max(s.scanMax,scan);
     }
     d.flush=function(callback,timestamp,frames){return flush.call(this,function(){callback?.();if(timestamp!==undefined){remoteStamp=timestamp;const now=performance.now();if(lastFrame){out.frameIntervals.n++;out.frameIntervals.total+=now-lastFrame;out.frameIntervals.max=Math.max(out.frameIntervals.max,now-lastFrame);}lastFrame=now;sample('completed');setTimeout(()=>sample('after-frame'),45);}},timestamp,frames);};
     const timer=setInterval(()=>sample('timer'),100);
-    window.__probe={reference(values){references=values.slice(-250);aligned();},phase(value){out.phase=value;},input(){const now=performance.now();if(lastInput){out.inputs.totalInterval+=now-lastInput;out.inputs.maxInterval=Math.max(out.inputs.maxInterval,now-lastInput);}lastInput=now;out.inputs.n++;},stop(){active=false;clearInterval(timer);d.flush=flush;d.drawStream=drawStream;GuacTyping.prototype.tick=tick;GuacCaret.prototype.sample=detect;GuacCaret.prototype.bars=findBars;cached=null;canvas.width=canvas.height=0;references=[];pending=[];for(const s of Object.values(out.groups)){delete s.last;delete s.lastPosition;delete s.started};return out;}};
+    window.__probe={reference(values){references=values.slice(-250);aligned();},phase(value){out.phase=value;},input(){const now=performance.now();if(lastInput){out.inputs.totalInterval+=now-lastInput;out.inputs.maxInterval=Math.max(out.inputs.maxInterval,now-lastInput);}lastInput=now;out.inputs.n++;},stop(){active=false;clearInterval(timer);d.flush=flush;d.drawStream=drawStream;GuacTyping.prototype.tick=tick;GuacTyping.prototype.frame=frame;GuacCaret.prototype.sample=detect;GuacCaret.prototype.bars=findBars;if(scrolling)GuacCaret.prototype.scrollingStroke=scrolling;GuacCaret.capture=capture;t.geometry.centerTyping=center;t.paint=paint;CanvasRenderingContext2D.prototype.getImageData=pixelRead;CanvasRenderingContext2D.prototype.drawImage=drawImage;cached=null;canvas.width=canvas.height=0;references=[];pending=[];for(const s of Object.values(out.groups)){delete s.last;delete s.lastPosition;delete s.started};return out;}};
     return JSON.stringify({ok:true});
 })()

@@ -25,6 +25,27 @@ class PhoneFeedbackTest {
     private fun waitFor(message:String,check:()->Boolean){val until=SystemClock.elapsedRealtime()+45000;while(SystemClock.elapsedRealtime()<until){if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache();if(runCatching(check).getOrDefault(false))return;SystemClock.sleep(120)};fail(message)}
     private fun post(path:String){(URL("${TestEndpoint.base}fixture/$path").openConnection() as java.net.HttpURLConnection).apply{requestMethod="POST";connectTimeout=3000;readTimeout=3000}.inputStream.close()}
     private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
+    private fun transfer(label:String,check:()->Boolean) {
+        val start=SystemClock.elapsedRealtime();var last=0L;var progress=0L;var observed=-1L;var progressAt=start
+        fun report(value:String){instrument.sendStatus(0,android.os.Bundle().apply{putString("transferEvidence",value)})}
+        try { while(true) {
+            if(android.os.Build.VERSION.SDK_INT>=33)instrument.uiAutomation.clearCache()
+            val now=SystemClock.elapsedRealtime()
+            val current=controller.files.bytes
+            if(current!=observed){observed=current;progressAt=now}
+            if(check())return
+            // 512 acknowledged chunks at an observed 250 ms/chunk need 128 s.
+            // Keep a finite 150 s total bound as well as the stricter idle bound.
+            if(now-start>150000)fail("$label exceeded the 150-second overall bound")
+            if(now-progressAt>12000)fail("$label made no byte progress for 12 seconds")
+            if(now-last>2000){last=now;val bytes=controller.files.bytes
+                report("$label elapsed=${now-start} bytes=$bytes delta=${bytes-progress} busy=${controller.files.busy} picker=${device.hasObject(By.pkg("com.google.android.documentsui"))}");progress=bytes
+            };SystemClock.sleep(120)
+        }} finally {
+            val category=listOf("Downloading","Uploading","Download saved","Upload bytes acknowledged","Cannot open","Cannot read","Download write failed","Upload read failed","File operation timed out").firstOrNull{controller.files.message.startsWith(it)}?:"other"
+            report("$label finished=${SystemClock.elapsedRealtime()-start} bytes=${controller.files.bytes} busy=${controller.files.busy} status=$category")
+        }
+    }
     private fun js(code:String):JSONObject {
         val latch=CountDownLatch(1);val result=AtomicReference<String>()
         ui{controller.web.evaluateJavascript(code){result.set(it);latch.countDown()}}
@@ -87,7 +108,7 @@ class PhoneFeedbackTest {
             waitFor("Save download control"){device.hasObject(saveButton)};device.findObject(saveButton).click()
             waitFor("Android save document picker"){device.hasObject(By.pkg("com.google.android.documentsui"))||device.hasObject(By.pkg("com.android.documentsui"))}
             val save=By.text("SAVE");waitFor("Save document action"){device.hasObject(save)};device.findObject(save).click()
-            waitFor("Bounded file streaming completed"){controller.files.message.startsWith("Download saved")}
+            transfer("download"){controller.files.message.startsWith("Download saved")}
             assertEquals(2L*1024*1024,controller.files.bytes);assertEquals(2*1024*1024,state().getInt("fileBytes"))
             val name=state().getString("fileName")
             // The picker defaults to Downloads in the disposable test profile. Verify actual bytes.
@@ -109,7 +130,7 @@ class PhoneFeedbackTest {
             }
             waitFor("Upload action"){device.hasObject(upload)};device.findObject(upload).click()
             waitFor("Saved synthetic document in picker"){device.hasObject(By.text(name))};device.findObject(By.text(name)).click()
-            waitFor("Upload stream completed"){state().getString("uploadHash").isNotEmpty()}
+            transfer("upload"){state().getString("uploadHash").isNotEmpty()}
             assertEquals(2*1024*1024,state().getInt("uploadBytes"));assertEquals(bytes,state().getString("uploadHash"))
             waitFor("Native upload cleanup"){!controller.files.busy}
             ui{controller.files.upload(android.net.Uri.parse("content://invalid.example/no-user-choice"))}

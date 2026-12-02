@@ -4,7 +4,7 @@
 'use strict';
 class GuacCaret {
     constructor(){this.reset();}
-    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.motion=null;this.previousBars=[];this.lastSeen=0;this.visibleEvidence=false;this.state='searching';}
+    reset(){this.previous=null;this.hypotheses=[];this.target=null;this.model=null;this.motion=null;this.scroll=null;this.previousBars=[];this.lastSeen=0;this.visibleEvidence=false;this.state='searching';}
     expire(now){if(this.target&&!this.visibleEvidence&&now-this.lastSeen>1400){this.target=null;this.state='lost';}}
     shape(w,h){return w<=4&&h>=8&&h<=48?'bar':w>=4&&w<=28&&h>=8&&h<=40&&w/h<=1.5?'block':w>=4&&w<=28&&h<=3?'underline':null;}
     bars(gray,w,h,origin){
@@ -17,7 +17,7 @@ class GuacCaret {
             const runs=new Map();let start=0,ink=gray[x];
             for(let y=1;y<=h;y++)if(y===h||Math.abs(gray[y*w+x]-ink)>24){
                 const height=y-start;
-                if(height>=8&&height<=48){
+                if(start>0&&y<h&&height>=8&&height<=48){
                     let caps=0;for(const yy of [start,start+1,y-2,y-1]){
                         const p=yy*w+x;if(Math.abs(ink-gray[p-4])>65&&Math.abs(ink-gray[p+4])>65)caps++;
                     }
@@ -38,11 +38,60 @@ class GuacCaret {
         for(const bar of previousRuns.values())finish(bar);
         return found.length>256?[]:found;
     }
+    scrollingStroke(gray,diff,w,h,origin,bars,now){
+        // A horizontally scrolling field can keep the caret stationary while all
+        // text moves. Require unique local pixel translation on BOTH newly drawn
+        // and erased ink, around one persistent full stroke. No text/font model,
+        // direction preference or application reference enters this calculation.
+        const stable=bars.filter(b=>this.previousBars.some(a=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&a.h===b.h&&a.w===b.w&&Math.abs(a.ink-b.ink)<=24));
+        const candidates=[];let evaluated=0;
+        for(const b of stable){
+            const drawn=[],erased=[],bx=b.x-origin.x,by=b.y-origin.y;
+            for(let y=Math.max(1,by+2);y<Math.min(h-1,by+b.h-2);y+=2)for(let x=Math.max(33,bx-72);x<Math.min(w-33,bx+72);x+=2){
+                if(Math.abs(x-bx)<6)continue;const p=y*w+x;if(!diff[p])continue;
+                if(Math.abs(gray[p]-b.ink)<=24&&drawn.length<128)drawn.push(p);
+                if(Math.abs(this.previous[p]-b.ink)<=24&&erased.length<128)erased.push(p);
+            }
+            if(drawn.length<12||erased.length<12)continue;
+            // Static text elsewhere must not consume the translation budget.
+            // Refuse an over-budget field rather than choose a truncated winner.
+            if(++evaluated>16){this.scroll=null;return null;}
+            const scores=[];
+            for(let dx=-32;dx<=32;dx++)if(dx){
+                const a=drawn.reduce((n,p)=>n+(Math.abs(gray[p]-this.previous[p-dx])<=24),0)/drawn.length;
+                const z=erased.reduce((n,p)=>n+(Math.abs(gray[p]-this.previous[p-dx])<=24),0)/erased.length;
+                scores.push({dx,score:Math.min(a,z)});
+            }
+            scores.sort((a,b)=>b.score-a.score);
+            if(scores[0].score>=.85&&scores[0].score-scores[1].score>=.12)candidates.push(b);
+        }
+        if(candidates.length!==1){
+            // A quiet/uncertain frame is not another confirming observation. It
+            // may bridge two independent observations only while the SAME stroke
+            // remains visible. Competing candidates or changed geometry cancel it.
+            const prior=this.scroll;
+            if(candidates.length>1||!prior||now-prior.at>700||!stable.some(b=>Math.abs(b.x-prior.bar.x)<=1&&Math.abs(b.y-prior.bar.y)<=1&&b.h===prior.bar.h&&b.w===prior.bar.w&&Math.abs(b.ink-prior.bar.ink)<=24))this.scroll=null;
+            return null;
+        }
+        const b=candidates[0],prior=this.scroll,same=prior&&now-prior.at<700&&Math.abs(prior.bar.x-b.x)<=1&&Math.abs(prior.bar.y-b.y)<=1&&prior.bar.h===b.h;
+        this.scroll={bar:b,hits:same?prior.hits+1:1,at:now};
+        return this.scroll.hits>=2?b:null;
+    }
     sample(image,origin,now) {
         const {width:w,height:h,data}=image,n=w*h;
         if(n>768*384||!w||!h){this.reset();this.state='unavailable';return null;}
         const gray=new Uint8Array(n);for(let p=0,i=0;p<n;p++,i+=4)gray[p]=(data[i]*77+data[i+1]*150+data[i+2]*29)>>8;
-        if(!this.previous||this.previous.length!==n||this.ox!==origin.x||this.oy!==origin.y){this.previous=gray;this.previousBars=this.bars(gray,w,h,origin);this.motion=null;this.ox=origin.x;this.oy=origin.y;return this.target;}
+        if(!this.previous){this.previous=gray;this.previousBars=this.bars(gray,w,h,origin);this.ox=origin.x;this.oy=origin.y;this.pw=w;this.ph=h;return null;}
+        if(this.pw!==w||this.ph!==h||this.ox!==origin.x||this.oy!==origin.y){
+            // Rebase only pixels observed in BOTH regions. Newly exposed pixels
+            // have no temporal evidence; a moving ROI must never invent a blink.
+            const prior=new Uint8Array(gray),x0=Math.max(origin.x,this.ox),y0=Math.max(origin.y,this.oy),x1=Math.min(origin.x+w,this.ox+this.pw),y1=Math.min(origin.y+h,this.oy+this.ph);
+            if(x1<=x0||y1<=y0){this.reset();return this.sample(image,origin,now);}
+            for(let y=y0;y<y1;y++)prior.set(this.previous.subarray((y-this.oy)*this.pw+x0-this.ox,(y-this.oy)*this.pw+x1-this.ox),(y-origin.y)*w+x0-origin.x);
+            const inside=b=>b.x>=x0+4&&b.y>=y0&&b.x+b.w<=x1-4&&b.y+b.h<=y1;
+            this.previousBars=this.previousBars.filter(inside);this.hypotheses=this.hypotheses.filter(inside);
+            this.previous=prior;this.ox=origin.x;this.oy=origin.y;this.pw=w;this.ph=h;
+        }
         const diff=new Uint8Array(n);let changed=0;
         for(let i=0;i<n;i++)if(Math.abs(gray[i]-this.previous[i])>=35){diff[i]=1;changed++;}
         const components=[];
@@ -75,11 +124,13 @@ class GuacCaret {
                 Object.assign(v,{from,to,last:now});
             }}else this.hypotheses.push({...c,from,to,first:now,last:now,hits:1});
         }
-        const blinking=this.hypotheses.filter(v=>v.hits>=3&&now-v.first>=350&&now-v.last<900);
+        const bars=this.bars(gray,w,h,origin);
+        const geometry=(a,b)=>Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1&&Math.abs(a.w-b.w)<=1&&Math.abs(a.h-b.h)<=1;
+        const blinking=this.hypotheses.filter(v=>v.hits>=3&&now-v.first>=350&&now-v.last<900
+            &&(components.some(c=>c.coherent&&geometry(c,v))||bars.some(b=>geometry(b,v))));
         let candidates=[];
         if(blinking.length===1)candidates=[blinking[0]];
         const old=this.target||(this.model&&now-this.lastSeen<3000?this.model:null);
-        const bars=this.bars(gray,w,h,origin);
         // Text commonly replaces the old caret's pixels. Compare complete stroke
         // geometry, not how much old ink was erased: a shorter glyph at the old
         // position is no longer that caret. Equal-height new stems remain ambiguous.
@@ -99,8 +150,11 @@ class GuacCaret {
             // Initial acquisition needs two successive actual disappear/appear
             // transitions. An established bar can use one. No direction preference,
             // character count or choosing between equal-height new stems.
-            if(hits>=2||same(old))moving=b;
+            // Once a target is owned, an unrelated moving stroke must not take
+            // ownership merely by making two transitions elsewhere in the ROI.
+            if(old?same(old):hits>=2)moving=b;
         }else if(links.length>1||!this.motion||now-this.motion.at>700)this.motion=null;
+        if(!old&&!moving)moving=this.scrollingStroke(gray,diff,w,h,origin,bars,now);
         let visibleBar=false;
         if(moving){candidates=[moving];visibleBar=true;}
         else if(old?.kind==='bar'&&this.model){

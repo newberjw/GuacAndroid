@@ -27,9 +27,17 @@ class XImage:
             result+=b
         return result
     def evidence(self,x,y,w,h):
+        # Root size can change twice during connect/configure. Setup geometry is
+        # not current geometry (X11 GetGeometry, opcode 14). Missing transition
+        # pixels are inconclusive; they must not kill the independent reference.
+        self.s.sendall(struct.pack('<BBHI',14,0,2,self.root))
+        geometry=self.read(32)
+        if geometry[0]!=1:raise RuntimeError('X11 geometry request failed')
+        self.width,self.height=struct.unpack_from('<HH',geometry,16)
         if x<0 or y<0 or x+w>self.width or y+h>self.height:return 0,0
         self.s.sendall(struct.pack('<BBHIhhHHI',73,2,5,self.root,x,y,w,h,0xffffffff))
         head=self.read(32)
+        if head[0]==0 and head[1]==8:return 0,0 # BadMatch: resized between requests.
         if head[0]!=1:raise RuntimeError('X11 image request failed')
         a=self.read(struct.unpack_from('<I',head,4)[0]*4)
         bpp,pad=self.formats[head[1]]

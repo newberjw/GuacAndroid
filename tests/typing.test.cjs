@@ -1,11 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function harness(){
  let now=500,reads=0,expired=0;const tasks=new Map();let next=0;
- class Caret{constructor(){this.reset();}reset(){this.state='searching';this.target=null;}sample(){reads++;return null;}expire(){expired++;}}
+ class Caret{constructor(){this.reset();}reset(){this.state='searching';this.target=this.model=null;}sample(){reads++;return null;}expire(){expired++;}}
  Caret.capture=()=>({});
  const context={GuacCaret:Caret,document:{createElement:()=>({})},performance:{now:()=>now},setInterval:()=>0,clearInterval(){},setTimeout(fn,ms){const id=++next;tasks.set(id,{fn,at:now+ms});return id;},clearTimeout(id){tasks.delete(id);}};
  vm.createContext(context);vm.runInContext(fs.readFileSync(require.resolve('../app/src/main/assets/session/typing.js'),'utf8'),context);
- const geometry={w:1920,h:1080,typingManual:false,centerTyping(){},beginTyping(){},endTyping(){},suspendTyping(){this.typingManual=true;},typingSession:{}};
+ const geometry={w:1920,h:1080,vw:400,vh:300,typingManual:false,remote(x,y){return{x,y};},centerTyping(){},beginTyping(){this.typingSession??={};this.typingManual=false;},endTyping(){this.typingSession=null;this.typingManual=false;},suspendTyping(){this.typingManual=true;},typingSession:{}};
  const t=new context.GuacTyping(geometry,{},()=>{},()=>{},()=>true);
  Object.assign(t,{armed:true,visible:true,experimental:true,zoomed:true,anchor:{x:200,y:100},settled:0});
  return {t,geometry,reads:()=>reads,expired:()=>expired,advance(ms){now+=ms;for(const [id,task] of [...tasks])if(task.at<=now){tasks.delete(id);task.fn();}}};
@@ -23,4 +23,26 @@ test('completed frames cannot reclaim view during deliberate navigation or activ
  const h=harness();h.t.navigation();h.t.frame();h.advance(40);assert.equal(h.reads(),0);assert.equal(h.t.state,'paused');
  h.t.gesture(true);h.t.input();h.t.frame();h.advance(40);assert.equal(h.reads(),0);
  h.t.gesture(false);h.t.frame();h.advance(40);assert.equal(h.reads(),1);assert.equal(h.t.state,'searching');
+});
+test('reopen retains only a search seed from the moving caret, not its evidence or old click',()=>{
+ const h=harness(),t=h.t;t.anchor={x:80,y:40};t.searchPoint={x:500,y:700};t.detector.target={x:500,y:700};
+ t.close();t.arm({x:80,y:40});assert.equal(t.searchPoint.y,700);assert.equal(t.detector.target,null);
+ t.click({x:300,y:200});assert.equal(t.searchPoint.y,200);assert.equal(t.detector.target,null);
+});
+test('new field and close invalidate queued frame work and retained height models',()=>{
+ const h=harness();h.t.detector.model={h:29};h.t.frame();h.t.click({x:300,y:200});h.advance(40);assert.equal(h.reads(),0);assert.equal(h.t.detector.model,null);
+ h.t.frame();h.t.close();h.advance(500);assert.equal(h.reads(),0);
+});
+test('narrowing capture height cannot exclude the beginning of a horizontally scrolling field',()=>{
+ const h=harness(),t=h.t;t.tick();assert.equal(t.roi.x,0);
+ t.detector.target={x:500,y:100,w:2,h:29};t.detector.model={h:29};t.detector.lastSeen=500;
+ t.frame();h.advance(40);assert.equal(t.roi.h,192);assert.equal(t.roi.x,0);
+ t.searchPoint={x:500,y:114};t.anchor={x:100,y:100};t.close();t.arm({x:100,y:100});h.advance(300);t.tick();
+ assert.equal(t.roi.x,0);assert.equal(t.detector.target,null);
+});
+test('a focused IME restored after rotation re-arms fresh detection without a second button command',()=>{
+ const h=harness(),t=h.t;t.wasVisible=true;t.ime(false);h.advance(300);t.tick();assert.equal(t.armed,false);
+ t.ime(true);assert.equal(t.armed,true);assert.equal(t.detector.target,null);h.advance(300);t.frame();h.advance(40);assert.equal(h.reads(),1);
+ t.navigation();t.ime(false);h.advance(300);t.tick();t.ime(true);assert.equal(h.geometry.typingManual,true);
+ t.frame();h.advance(300);assert.equal(h.reads(),1);assert.equal(t.state,'paused');
 });

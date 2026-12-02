@@ -70,7 +70,7 @@ class CaretLabTest {
         val profile=ServerProfile("caret-stock-lab","Disposable caret lab","https://10.0.2.2:18786/guacamole/","labuser")
         val results=mutableListOf<String>()
         var measuring=false
-        val referenceRunning=AtomicBoolean(false);val referenceFetches=AtomicInteger(0);var referenceThread:Thread?=null
+        val referenceRunning=AtomicBoolean(false);val referenceFetches=AtomicInteger(0);val referenceErrors=java.util.concurrent.ConcurrentHashMap<String,Int>();var referenceThread:Thread?=null
         try{
             scenario.onActivity{model=it.model;model.logout();model.select(profile)}
             waitFor("Lab discovery"){model.gateState=="none"};ui{model.login(profile.username,File(context.getExternalFilesDir(null),"stock-account").readText().trim())}
@@ -100,9 +100,9 @@ class CaretLabTest {
                         while(referenceRunning.get()){
                             runCatching{
                                 val response=URL("https://10.0.2.2:8786/reference").openConnection().apply{connectTimeout=1000;readTimeout=1000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
-                                check(!response.getBoolean("failed"));val refs=response.getJSONArray("points")
+                                check(!response.getBoolean("failed")){"reference-worker"};val refs=response.getJSONArray("points")
                                 if(refs.length()>0){ui{controller.web.evaluateJavascript("window.__probe?.reference($refs)",null)};referenceFetches.incrementAndGet()}
-                            }
+                            }.onFailure{error->val category=error.javaClass.simpleName;referenceErrors.merge(category,1){a,b->a+b}}
                             SystemClock.sleep(100)
                         }
                     }.also{it.isDaemon=true;it.start()}
@@ -126,15 +126,28 @@ class CaretLabTest {
                         ui{controller.command("fit")};remoteClick(100,580);SystemClock.sleep(500)
                         js("window.__probe.phase('second-field');JSON.stringify({ok:true})")
                         for(ch in "Dark field, WWW iii. ".repeat(4)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
+                        // Separately measure editing existing scrolled text versus a
+                        // fresh disposable field. Do not erase this distinction.
+                        ui{controller.command(JSONObject().put("type","keyDown").put("key",0xFFE3))};key(97);ui{controller.command(JSONObject().put("type","keyUp").put("key",0xFFE3))};key(0xFF08)
+                        js("window.__probe.phase('second-cleared');JSON.stringify({ok:true})")
+                        for(ch in "Fresh field, Wi. ".repeat(4)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
                     }
                     ui{controller.hideKeyboard()};waitFor("Keyboard close during extended assessment"){js("JSON.stringify({state:window.__typing.state})").getString("state")=="closed"}
                     ui{controller.keyboard()};SystemClock.sleep(700);js("window.__probe.phase('reopened');JSON.stringify({ok:true})");key(0xFF50);SystemClock.sleep(700);key(0xFF57);SystemClock.sleep(700)
+                    for(ch in "Reopened, Wi. ".repeat(2)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
                     device.setOrientationLeft();SystemClock.sleep(700);device.setOrientationNatural();SystemClock.sleep(700)
+                    var visibleAfterRotation=false;ui{visibleAfterRotation=ViewCompat.getRootWindowInsets(controller.web)?.isVisible(WindowInsetsCompat.Type.ime())==true&&controller.ime.hasFocus()}
+                    results+="rotationIme "+JSONObject().put("visibleBeforeRestore",visibleAfterRotation)
+                    // Do not manufacture typing into a hidden IME and call it an
+                    // open-keyboard recovery failure. Use the normal action if
+                    // Android closed it while changing orientation, and record it.
+                    if(!visibleAfterRotation){ui{controller.keyboard()};SystemClock.sleep(700)}
                     js("window.__probe.phase('rotated');JSON.stringify({ok:true})");key(0xFF51);SystemClock.sleep(700)
+                    for(ch in "Rotated, Wi. ".repeat(2)){ui{controller.ime.onCreateInputConnection(android.view.inputmethod.EditorInfo()).commitText(ch.toString(),1)};SystemClock.sleep(delay)}
                 }
                 js("window.__probe.phase('settled');JSON.stringify({ok:true})");SystemClock.sleep(2000)
                 referenceRunning.set(false);referenceThread?.join(2500)
-                val measured=js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get())
+                val measured=js("JSON.stringify(window.__probe.stop())").put("referenceFetches",referenceFetches.get()).put("referenceErrors",JSONObject(referenceErrors.toMap()))
                 measuring=false
                 results+="measurement "+measured
                 if(args.getString("geckoReference")=="true")assertTrue("Independent reference unavailable",referenceFetches.get()>10)

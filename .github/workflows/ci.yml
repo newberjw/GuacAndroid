@@ -25,13 +25,14 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22.14.0'
+      - name: JavaScript regressions
+        run: node --test tests/*.test.cjs
       - name: Install pinned SDK components
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'platform-tools'
+        # The hosted image installs sdkmanager here without adding it to PATH.
+        run: '"${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "platform-tools"'
       - name: Wrapper builds, unit tests and lint
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug assembleRelease lintRelease releaseDependencyInventory
       - name: Release unit tests
         run: ./gradlew --no-daemon -PtestBuildType=release testReleaseUnitTest
-      - name: JavaScript regressions
-        run: node --test tests/*.test.cjs
       - name: Inspect unsigned candidate (not an installer)
         run: python3 tools/verify-apk.py app/build/outputs/apk/release/app-release-unsigned.apk

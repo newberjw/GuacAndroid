@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('KeyboardNavigationTest','CaretTypingTest','PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [ValidateSet('KeyboardNavigationTest','TypingControlsTest','CaretTypingTest','PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
     [string[]]$Classes=@('PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )

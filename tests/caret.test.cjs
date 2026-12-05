@@ -3,6 +3,21 @@ const Caret=require('../app/src/main/assets/session/caret.js'),View=require('../
 function frame(rects=[]){const w=400,h=160,data=new Uint8ClampedArray(w*h*4);data.fill(255);for(const r of rects)for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++){const i=(y*w+x)*4;data[i]=data[i+1]=data[i+2]=r.ink??0;}return{width:w,height:h,data};}
 function acquire(d,r){for(let i=0;i<7;i++)d.sample(frame(i%2?[r]:[]),{x:0,y:0},i*400);assert.equal(d.state,'tracking');}
 
+test('moving nonblinking insertion bars amid dense gray text ignore a remote-painted stationary I-beam',()=>{
+ for(const inverted of [false,true]){
+  const d=new Caret();let tracked=0;
+  const text=[];for(let y=70;y<145;y+=24)for(let x=10;x<390;x+=9)text.push({x,y,w:3,h:14,ink:140});
+  const pointer=[{x:340,y:20,w:2,h:22},{x:336,y:20,w:10,h:2},{x:336,y:40,w:10,h:2}];
+  for(let i=0;i<25;i++){
+   const r={x:30+i*9,y:30,w:2,h:18,ink:90},image=frame([...text,...pointer,r]);
+   if(inverted)for(let j=0;j<image.data.length;j++)if(j%4!==3)image.data[j]=255-image.data[j];
+   const found=d.sample(image,{x:0,y:0},i*120);
+   if(found){assert.equal(found.x,r.x);tracked++;}
+  }
+  assert.ok(tracked>=20,`${tracked}/25; inverted=${inverted}`);
+ }
+});
+
 test('immediate moving bar acquires without stationary blink cycles',()=>{
  const d=new Caret();let tracked=0;
  for(let i=0;i<25;i++){

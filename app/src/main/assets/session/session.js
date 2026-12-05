@@ -64,6 +64,7 @@
             planeWidth:Math.round(r?.width||0),planeHeight:Math.round(r?.height||0),
             hit:!!plane&&document.elementFromPoint?.(geometry.vw/2,geometry.vh/2)===plane};
     };
+    window.typingDiagnostics=()=>typing.debug?{state:typing.state,movements:(typing.movements||[]).map(m=>({...m}))}:null;
     let configuration = null, started = false, resizeTimer = null, resizeCheck = null, requested = null, required = [];
     const scrolling=new GuacScroll(direction=>{
         if(!inputReady()||!foreground)return;
@@ -167,8 +168,8 @@
         const direct=mode==='direct', pan=mode==='pan';
         plane.style.left=(direct?geometry.x:pan?0:Math.min(0,geometry.x))+'px';
         plane.style.top=(direct?geometry.y:pan?0:Math.min(0,geometry.y))+'px';
-        plane.style.width=(direct?geometry.w*geometry.scale:pan?geometry.vw:Math.max(geometry.vw,geometry.w*geometry.scale))+'px';
-        plane.style.height=(direct?geometry.h*geometry.scale:pan?geometry.vh:Math.max(geometry.vh,geometry.h*geometry.scale))+'px';
+        plane.style.width=(direct?geometry.w*geometry.scale:pan?geometry.vw:Math.max(geometry.vw,geometry.x+geometry.w*geometry.scale)-Math.min(0,geometry.x))+'px';
+        plane.style.height=(direct?geometry.h*geometry.scale:pan?geometry.vh:Math.max(geometry.vh,geometry.y+geometry.h*geometry.scale)-Math.min(0,geometry.y))+'px';
     }
     function paint() {
         if(!geometry.w||!geometry.h)return;
@@ -420,8 +421,9 @@
             case 'key': tap(command.key); break;
             case 'modifier': keys.toggle(command.key); break;
             case 'modifierTap': keys.modifierTap(command.key); break;
-            case 'typingFocus': typing.arm(lastClick);break;
+            case 'typingFocus': typing.arm(lastClick,command.alreadyVisible===true);break;
             case 'typingIme': typing.ime(command.visible===true);break;
+            case 'typingSettings': typing.configure(command);break;
             case 'typingExperimental': typing.enable(command.enabled===true);break;
             case 'modifierMode': keys.policy(command.mode); break;
             case 'audio': audioEnabled=command.enabled!==false;audio.mute(audioEnabled&&foreground);break;

@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
 
 /** Explicit emulator-only upgrade probe. No Activity/AppModel/network or secret logging.
  * Successful reads do not write records; the normal store pauses auto-login if decryption fails. */
@@ -26,6 +28,11 @@ class UpgradeAccessTest {
             value!!.fill('\u0000');checked++
         }
         assertTrue("No existing encrypted credential to verify",checked>0)
-        instrument.sendStatus(0,Bundle().apply{putString("upgradeProfiles",profiles.size.toString());putString("upgradeCredentials",checked.toString())})
+        // Compare bytes without exporting preference values or encrypted records.
+        val files=File(context.applicationInfo.dataDir,"shared_prefs").listFiles()?.filter{it.extension=="xml"}?.sortedBy{it.name}.orEmpty()
+        val digest=MessageDigest.getInstance("SHA-256")
+        for(file in files){digest.update(file.name.toByteArray(Charsets.UTF_8));digest.update(0);file.inputStream().use{input->val buffer=ByteArray(8192);while(true){val n=input.read(buffer);if(n<0)break;digest.update(buffer,0,n)};buffer.fill(0)}}
+        val hash=digest.digest().joinToString(""){"%02x".format(it)}
+        instrument.sendStatus(0,Bundle().apply{putString("upgradeProfiles",profiles.size.toString());putString("upgradeCredentials",checked.toString());putString("upgradePreferenceFiles",files.size.toString());putString("upgradePreferencesSha256",hash)})
     }
 }

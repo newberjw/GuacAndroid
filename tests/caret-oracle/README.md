@@ -83,6 +83,9 @@ old-APK regression run. `-CaptureMode crop` is a test-only strategy override for
 historical tracker. Neither option, the reference, nor measurement scripts are in the
 normal APK. Temporary historical code and lab authentication files are removed on exit.
 
+`-Baseline111` similarly selects the unchanged 1.0.11 tracker at `3a815b1` for a
+same-VM comparison with 1.0.12. This isolates tracker behavior, not a full APK downgrade.
+
 Recovery intervals are bounds between independently measurable observations. Gaps in
 reference evidence are explicitly flagged. A successful post-frame update or a completed
 assessment runner does not establish acquisition, uninterrupted tracking or acceptance.

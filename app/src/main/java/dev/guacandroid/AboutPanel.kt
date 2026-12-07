@@ -16,9 +16,10 @@ import androidx.compose.ui.unit.dp
     val files=remember {linkedMapOf("Third-party notices" to "THIRD-PARTY-NOTICES.txt", "Runtime library notices" to "RUNTIME-NOTICES.txt", "Apache Guacamole notice" to "NOTICE",
         "Apache Guacamole license" to "LICENSE", "TweetNaCl license" to "TWEETNACL-LICENSE.txt", "Cloudflare reference license" to "CLOUDFLARED-LICENSE.txt")}
     val text=remember(document){document?.let{runCatching{context.assets.open("session/${files.getValue(it)}").bufferedReader().use{r->r.readText()}}.getOrDefault("License text could not be opened.")}}
-    AlertDialog(onDismissRequest=close,containerColor=MaterialTheme.colorScheme.surface,
-        title={Text(document?:"GuacAndroid ${BuildConfig.VERSION_NAME}")},
-        text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    AppDialog(document?:"GuacAndroid ${BuildConfig.VERSION_NAME}",close,actions={
+        if(document!=null)TextButton(onClick={document=null}){Text("Back")}
+        TextButton(onClick=close){Text("Close")}
+    }) {
             if(text!=null)Text(text,style=MaterialTheme.typography.bodySmall) else {
                 Text("An unofficial Android client for Apache Guacamole with touch-friendly remote desktop controls.")
                 Text("Independently developed. Not a product of, endorsed by, or affiliated with the Apache Software Foundation.")
@@ -27,6 +28,5 @@ import androidx.compose.ui.unit.dp
                 else Text("Source, support and project licensing information are included with your download.",style=MaterialTheme.typography.bodySmall)
                 files.keys.forEach{name->TextButton(onClick={document=name}){Text(name)}}
             }
-        }},confirmButton={TextButton(onClick=close){Text("Close")}},
-        dismissButton={if(document!=null)TextButton(onClick={document=null}){Text("Back")}})
+    }
 }

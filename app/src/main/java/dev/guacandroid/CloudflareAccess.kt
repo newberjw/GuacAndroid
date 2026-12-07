@@ -14,7 +14,7 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /** Provider-specific browser authentication; no browser cookies, WebView bridge or IdP credentials. */
-class AccessFailure(message: String, val reauthenticate:Boolean=false) : IOException(message)
+class AccessFailure(message: String, val reauthenticate:Boolean=false, val retryable:Boolean=false) : IOException(message)
 
 class AccessInfo(val server: ServerAddress, val domain: String, val audience: String, val keys: JSONObject)
 
@@ -97,15 +97,16 @@ internal object AccessJwt {
     }
 }
 
-class CloudflareAccess {
-    internal val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+class CloudflareAccess(internal val http:OkHttpClient = defaultHttp(),
+    internal val clock:()->Long=android.os.SystemClock::elapsedRealtimeNanos, internal val pollPause:()->Unit={Thread.sleep(500)}) {
 
+    // Idempotent metadata/key reads may reuse a socket the server has already closed.
+    // Keep redirect/TLS policy and the call deadline; do not apply replay to token transfer.
+    private val metadataHttp=http.newBuilder().retryOnConnectionFailure(true).build()
     fun discover(server: ServerAddress): AccessInfo? {
         if (!server.url.isHttps) return null
         val request = Request.Builder().url(server.url).head().header("cf-access-metadata-request", "true").build()
-        val raw = http.newCall(request).execute().use { response ->
+        val raw = metadataHttp.newCall(request).execute().use { response ->
             response.header("cf-access-metadata") ?: run {
                 if (response.code in 300..399) throw AccessFailure("This address redirects before Guacamole. Use its final base URL; this version supports the Cloudflare Access browser gateway.")
                 if (!response.isSuccessful && response.code != 405) throw AccessFailure("The server access check failed (HTTP ${response.code}).")
@@ -117,13 +118,16 @@ class CloudflareAccess {
         val keys = fetchKeys(domain)
         return AccessJwt.metadata(raw, keys, server, domain, System.currentTimeMillis()/1000)
     }
-    internal fun fetchKeys(domain: String): JSONObject = http.newCall(Request.Builder()
+    internal fun fetchKeys(domain: String): JSONObject = metadataHttp.newCall(Request.Builder()
         .url("https://${AccessJwt.domain(domain)}/cdn-cgi/access/certs").build()).execute().use {
         if(it.code != 200) throw AccessFailure("Cloudflare signing keys could not be retrieved.")
         networkObject(readLimited(it, 1024*1024))
     }
     fun begin(info: AccessInfo) = AccessAttempt(this, info)
     companion object {
+        private fun defaultHttp() = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
         internal fun readLimited(response: Response, limit: Int): String {
             val source = response.body?.source() ?: throw AccessFailure("Cloudflare returned an empty response.")
             source.request(limit.toLong()+1)
@@ -139,16 +143,21 @@ class AccessAttempt(private val provider: CloudflareAccess, private val info: Ac
     private val publicKey = Base64.getUrlEncoder().encodeToString(pair.publicKey)
     @Volatile private var cancelled = false
     @Volatile private var call: Call? = null
+    private val deadline=provider.clock()+TimeUnit.MINUTES.toNanos(5)
+    private val collecting=java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var polls=0
+    val usable get()=!cancelled && provider.clock()<deadline && polls<10
     val browserUrl: String = browserUrl(info.server.url, info.audience, publicKey).toString()
     fun awaitGrant(): AccessGrant {
+        if(!collecting.compareAndSet(false,true))throw AccessFailure("The active browser request is already being checked.",retryable=true)
         val client = provider.http.newBuilder().callTimeout(65, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-        val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5)
         var phase = "waiting for the browser handoff"
         try {
-            repeat(10) {
-                if(cancelled || System.nanoTime() >= deadline) throw AccessFailure("Cloudflare sign-in was cancelled or timed out. Try again.")
+            while(usable) {
+                polls++
                 val request = Request.Builder().url("https://login.cloudflareaccess.org/transfer/".toHttpUrl().newBuilder().addPathSegment(publicKey).build()).build()
                 val active = client.newCall(request); call = active
+                active.timeout().timeout((deadline-provider.clock()).coerceIn(1,TimeUnit.SECONDS.toNanos(65)),TimeUnit.NANOSECONDS)
                 if(cancelled) active.cancel()
                 active.execute().use { response ->
                     if(cancelled) throw AccessFailure("Cloudflare sign-in was cancelled.")
@@ -162,14 +171,16 @@ class AccessAttempt(private val provider: CloudflareAccess, private val info: Ac
                         val token = json.getString("app_token") // Ignore org_token: never store or use organization-wide authorization.
                         phase = "verifying the application token"
                         val refreshed = AccessInfo(info.server, info.domain, info.audience, provider.fetchKeys(info.domain))
+                        if(cancelled || provider.clock()>=deadline)throw AccessFailure("This browser request expired or was cancelled. Begin a fresh request.")
                         return AccessJwt.grant(token, refreshed, System.currentTimeMillis()/1000).also {
+                            close()
                             if(BuildConfig.DEBUG) android.util.Log.i("GuacAndroid", "Cloudflare application authorization verified")
                         }
                     }
                     if(response.code !in setOf(204, 404, 408)) throw AccessFailure("Cloudflare sign-in transfer failed (HTTP ${response.code}).")
                 }
                 if(cancelled) throw AccessFailure("Cloudflare sign-in was cancelled.")
-                Thread.sleep(500)
+                provider.pollPause()
             }
             throw AccessFailure("Cloudflare sign-in timed out. Return to the app and try again.")
         } catch(e: Exception) {
@@ -182,9 +193,12 @@ class AccessAttempt(private val provider: CloudflareAccess, private val info: Ac
                 else -> "unspecified"
             }
             if(BuildConfig.DEBUG) android.util.Log.w("GuacAndroid", "Cloudflare transfer failed phase=$phase type=${e.javaClass.simpleName} cause=${e.cause?.javaClass?.simpleName ?: "none"} reason=$reason")
+            val retry=usable && e is IOException && e !is AccessFailure && e !is javax.net.ssl.SSLException
+            if(!retry)close()
             if(e is AccessFailure) throw e
-            throw AccessFailure("Cloudflare sign-in failed while $phase (${e.javaClass.simpleName}). Return to the app and try again.")
-        } finally { close() }
+            throw AccessFailure(if(retry)"The browser handoff could not be reached. Check your connection, then check this request again."
+                else "Cloudflare sign-in failed while $phase. Begin a fresh request.",retryable=retry)
+        } finally { call=null;collecting.set(false) }
     }
     override fun close() { cancelled = true; call?.cancel(); pair.secretKey.fill(0) }
     override fun toString() = "AccessAttempt(redacted)"

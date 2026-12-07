@@ -16,6 +16,22 @@ class MaintenanceLoginTest {
     private fun post(mode:String){(URL("${TestEndpoint.base}fixture/auth-mode/$mode").openConnection() as HttpURLConnection).apply{requestMethod="POST";connectTimeout=3000;readTimeout=3000}.inputStream.close()}
     private fun state()=URL("${TestEndpoint.base}fixture/state").openConnection().apply{connectTimeout=3000;readTimeout=3000}.getInputStream().bufferedReader().use{JSONObject(it.readText())}
     private fun await(test:()->Boolean){val end=SystemClock.elapsedRealtime()+15000;while(SystemClock.elapsedRealtime()<end){if(test())return;SystemClock.sleep(100)};fail("Login state did not settle")}
+    @Test fun backCancelsDuplicateSubmissionsAndRevokesTheLateAccount(){
+        check(context.packageName.endsWith(".releasecheck"))
+        val scene=ActivityScenario.launch(MainActivity::class.java);lateinit var model:AppModel
+        val profile=ServerProfile("cancel-login-fixture","Cancelled sign-in",TestEndpoint.base,"fixture-user")
+        try{
+            scene.onActivity{model=it.model;model.logout();model.save(profile);model.select(profile)}
+            await{model.gateState=="none"};val before=state();post("delayed")
+            scene.onActivity{model.chooseRememberPassword(true);model.login("fixture-user","fixture-password");model.login("fixture-user","fixture-password")}
+            await{state().getInt("loginAttempts")==before.getInt("loginAttempts")+1}
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            await{model.selected==null&&!model.busy}
+            await{state().getInt("logouts")==before.getInt("logouts")+1}
+            assertNull(model.session);assertFalse(model.passwords.contains(profile))
+            assertEquals(before.getInt("loginAttempts")+1,state().getInt("loginAttempts"))
+        }finally{post("normal");scene.onActivity{model.logout();model.delete(profile)};scene.close()}
+    }
     @Test fun optionalSaveAutomaticFailureLogoutForgetAndDestinationBinding() {
         check(context.packageName.endsWith(".releasecheck"))
         val scenario=ActivityScenario.launch(MainActivity::class.java)

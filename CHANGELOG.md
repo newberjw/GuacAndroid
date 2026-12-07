@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.13 — private sign-in and adaptive-layout candidate
+
+- Separate server profiles, Cloudflare browser authorization, Guacamole accounts and remote-computer prompts, with concise data-handling explanations.
+- Reopen the active browser request, choose another browser, check completion, cancel or start fresh. Bound retries, preserve saved grants on cancellation, and reject stale/invalid responses.
+- Constrain wide forms and make compact-window/large-text forms, dialogs, connection lists and session panels scrollable.
+- Move continuous caret following into Advanced / Experimental, retaining explicit saved preferences and the independent 1.0.12 opening/restore/full-off controls.
+- See [candidate validation and phone checklist](docs/SIGN-IN-LAYOUT-1.0.13.md). This is not a published release or a claim of reliable generic caret tracking.
+
+## 1.0.12 — private typing-controls candidate
+
+- Separate opening zoom, continuous following and restore-on-close, with an explicit full-off action.
+- Preserve the view on repeated Show Keyboard and cover Trackpad letterboxing during typing assistance.
+- See [typing-control validation](docs/TYPING-CONTROLS-1.0.12.md). Real-world detection limitations remain.
+
 ## 1.0.11 — experimental caret-resumption candidate
 
 - Improve acquisition of solid block and underline carets and revalidate retained, untrusted evidence after manual navigation without changing remote focus or chosen zoom.

@@ -15,6 +15,8 @@ On 2 December 2026, GitHub rejected both branch-protection and ruleset queries w
 
 `main` means the current reviewed development baseline, not a promise that experimental features are finished. Use approved release tags and release notes to identify distributed versions. Do not tag old local candidates as public releases retroactively.
 
+An unmerged candidate may contain newer application work than `main`. For an explicitly requested continuation, inspect the live branch/working tree and the latest candidate handoff before creating the next branch; preserve its ancestry and unrelated local changes. Candidate 1.0.13 continues the 1.0.12 typing controls. See the [candidate notes](SIGN-IN-LAYOUT-1.0.13.md), [authentication guide](AUTHENTICATION.md), and [phone approval/publication gates](RELEASE-CANDIDATE-PROCESS.md). A local candidate does not authorize push, merge or publication.
+
 ## Tasks
 
 Use Issues for actionable bugs and improvements. The board has Backlog, In progress, Testing and Done. Put code awaiting emulator or phone verification in Testing; a successful build alone does not complete a usability issue. Keep unresolved experimental caret work visible instead of treating candidate version numbers as acceptance.

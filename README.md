@@ -6,7 +6,7 @@ Use the computers already configured on your Guacamole server. GuacAndroid adds 
 
 GuacAndroid is independently developed and is not an Apache Software Foundation product or endorsed by the ASF. [Apache Guacamole](https://guacamole.apache.org/) and Apache are trademarks of the ASF.
 
-**Development status.** Version 1.0.11 (versionCode 24) is the current experimental candidate. This repository is initially private; a public release and the project license still require owner approval. Continuous remote caret tracking remains unfinished and following stays off by default. See the [changelog](CHANGELOG.md), [current validation and phone checklist](docs/CARET-RESUME-1.0.11.md), and [development workflow](docs/DEVELOPMENT.md).
+**Development status.** Version 1.0.13 (versionCode 26) is a private sign-in/layout candidate awaiting owner phone testing. Public release and project licensing still require owner approval. Continuous remote caret tracking remains unfinished, off by default and available under Display → Advanced / Experimental; explicit saved choices are preserved. See the [changelog](CHANGELOG.md), [candidate notes and phone checklist](docs/SIGN-IN-LAYOUT-1.0.13.md), [sign-in recovery guide](docs/AUTHENTICATION.md), and [development workflow](docs/DEVELOPMENT.md).
 
 ## Install
 

@@ -19,12 +19,10 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 @Composable internal fun SessionConfirmation(title:String,body:String,confirm:String,cancel:()->Unit,accept:()->Unit) {
-    AlertDialog(onDismissRequest=cancel,containerColor=MaterialTheme.colorScheme.surface,
-        shape=RoundedCornerShape(24.dp),tonalElevation=0.dp,
-        title={Text(title,style=MaterialTheme.typography.titleLarge)},
-        text={Text(body,style=MaterialTheme.typography.bodyMedium)},
-        confirmButton={Button(onClick=accept,shape=RoundedCornerShape(8.dp),modifier=Modifier.heightIn(min=48.dp)){Text(confirm)}},
-        dismissButton={OutlinedButton(onClick=cancel,shape=RoundedCornerShape(8.dp),modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}})
+    AppDialog(title,cancel,actions={
+        OutlinedButton(onClick=cancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
+        Button(onClick=accept,modifier=Modifier.heightIn(min=48.dp)){Text(confirm)}
+    }){Text(body,style=MaterialTheme.typography.bodyMedium)}
 }
 
 /** Safe overlay only: these insets never reduce the WebView's viewport. */

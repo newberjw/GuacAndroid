@@ -44,7 +44,7 @@ class TypingControlsTest {
   val prefs=instrument.targetContext.getSharedPreferences("session-controls",0)
   val names=listOf("typing-opening","typing-following","typing-restore");val before=names.associateWith{if(prefs.contains(it))prefs.getBoolean(it,false) else null}
   val unrelated=prefs.getFloat("pointer-speed",1f)
-  ui{TypingViewSettings().save(prefs)}
+  ui{TypingViewSettings(following=true).save(prefs)}
   val scene=ActivityScenario.launch(MainActivity::class.java);lateinit var model:AppModel
   try{
    scene.onActivity{model=it.model;model.select(ServerProfile("typing-settings-fixture","Typing settings",TestEndpoint.base,"fixture-user"))}
@@ -54,8 +54,11 @@ class TypingControlsTest {
    waitFor("Display tab"){device.hasObject(By.text("Display"))};device.findObject(By.text("Display")).click()
    UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Zoom on keyboard open")
    waitFor("Opening switch visible"){device.hasObject(By.desc("Zoom on keyboard open"))}
+   UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Advanced / Experimental · On")
+   assertTrue("Existing explicit enabled choice must survive",TypingViewSettings.read(prefs).following)
    UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Experimental caret following")
    waitFor("Following switch visible"){device.hasObject(By.desc("Experimental pixel caret following"))}
+   device.findObject(By.desc("Experimental pixel caret following")).click();waitFor("Following can be disabled"){!TypingViewSettings.read(prefs).following}
    device.findObject(By.desc("Experimental pixel caret following")).click();waitFor("Following preference saved"){TypingViewSettings.read(prefs).following}
    UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Restore view on keyboard close")
    waitFor("Restore switch visible"){device.hasObject(By.desc("Restore view on keyboard close"))}

@@ -9,11 +9,14 @@ const state={fileBytes:0,fileName:"",fileCancelled:false,uploadBytes:0,uploadHas
 const remember=(list,value)=>{list.push(value);if(list.length>300)list.shift();};
 function instruction(...parts){return G.Parser.toInstruction(parts.map(String));}
 function frame(text){const data=Buffer.from(text),head=data.length<126?Buffer.from([0x81,data.length]):Buffer.from([0x81,126,data.length>>8,data.length&255]);return Buffer.concat([head,data]);}
+let discoveryCloseOnce=false,discoveryHeads=0;
 const handler=(req,res)=>{
   const url=new URL(req.url,'http://fixture');res.setHeader('Content-Type','application/json');
   if(url.pathname.startsWith('/fixture/auth-mode/')&&req.method==='POST'){state.authMode=url.pathname.split('/').pop();res.end('{}');return;}
   if(url.pathname==='/fixture/require'&&req.method==='POST'){for(const s of sockets)s.requireCredentials?.();res.end('{}');return;}
-  if(req.method==='HEAD'&&url.pathname==='/'){res.end();return;}
+  if(url.pathname==='/fixture/discovery-close'&&req.method==='POST'){discoveryCloseOnce=true;res.end('{}');return;}
+  if(url.pathname==='/fixture/discovery-count'){res.end(JSON.stringify({heads:discoveryHeads}));return;}
+  if(req.method==='HEAD'&&url.pathname==='/'){discoveryHeads++;if(discoveryCloseOnce){discoveryCloseOnce=false;req.socket.destroy();return;}res.end();return;}
   if(url.pathname==='/fixture/drop'&&req.method==='POST'){for(const s of sockets)s.destroy();res.end('{}');return;}
   if(url.pathname==='/fixture/filesystem'&&req.method==='POST'){for(const s of sockets)s.filesystem?.();res.end('{}');return;}
   if(url.pathname==='/fixture/file'&&req.method==='POST'){for(const s of sockets)s.file?.();res.end('{}');return;}
@@ -32,8 +35,9 @@ const handler=(req,res)=>{
     let body='';req.on('data' ,data=>{body+=data;if(body.length>8192)req.destroy();});
     req.on('end',()=>{const form=new URLSearchParams(body);
       if(form.get('username')!=='fixture-user'||form.get('password')!=='fixture-password'){res.writeHead(403);res.end(JSON.stringify({type:'INVALID_CREDENTIALS'}));return;}
-      state.logins++;state.expired=false;const token='fixture-token-'+state.logins;tokens.add(token);
-      res.end(JSON.stringify({authToken:token,username:'fixture-user',availableDataSources:geometryMode?['fixture','second','empty']:['fixture']}));
+      const accept=()=>{state.logins++;state.expired=false;const token='fixture-token-'+state.logins;tokens.add(token);
+        res.end(JSON.stringify({authToken:token,username:'fixture-user',availableDataSources:geometryMode?['fixture','second','empty']:['fixture']}));};
+      if(state.authMode==='delayed')setTimeout(accept,900);else accept();
     });
   }
   else if(url.pathname.endsWith('/tree')) {
@@ -56,7 +60,8 @@ server.on('upgrade',(req,socket)=>{
   sockets.add(socket);state.opens++;state.active=sockets.size;state.maxActive=Math.max(state.maxActive,state.active);const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: guacamole\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
   const url=new URL(req.url,'http://fixture');state.audioFormats=url.searchParams.getAll('GUAC_AUDIO');state.lastConnection={source:url.searchParams.get('GUAC_DATA_SOURCE'),id:url.searchParams.get('GUAC_ID')};let width=Number(url.searchParams.get('GUAC_WIDTH')),height=Number(url.searchParams.get('GUAC_HEIGHT'));
-  const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=['vnc-interactive','vnc-before-sync'].includes(url.searchParams.get('GUAC_ID'));
+  const vnc=url.searchParams.get('GUAC_ID')?.startsWith('vnc-'),interactive=['vnc-interactive','vnc-before-sync','vnc-repeat'].includes(url.searchParams.get('GUAC_ID'));
+  let repeatedChallenge=false;
   if(vnc){width=1920;height=1200;} // Fixed laptop-like geometry; VNC peer does not support resize.
   const parser=new G.Parser(),streams=new Map(),credentials={};let authenticated=false,buffer=Buffer.alloc(0);
   const send=(...parts)=>{if(parts[0]==="sync")state.syncSent++;return socket.write(frame(instruction(...parts)));};
@@ -88,7 +93,9 @@ server.on('upgrade',(req,socket)=>{
     if(op==='blob'&&streams.has(args[0])){const s=streams.get(args[0]);s.value+=Buffer.from(args[1],'base64').toString('utf8');send('ack',args[0],'OK',0);}
     if(op==='end'&&streams.has(args[0])){const s=streams.get(args[0]);state.argumentsReceived++;credentials[s.name]=s.value;streams.delete(args[0]);
       if((interactive&&credentials.password==='dummy-vnc-password')||(!interactive&&credentials.username==='fixture-user'&&credentials.password==='fixture-password')){
-        credentials.username=credentials.password='';authenticated=true;console.log('PASS: synthetic required/argv credential exchange');setTimeout(()=>{if(!socket.destroyed)draw();},300);
+        credentials.username=credentials.password='';authenticated=true;console.log('PASS: synthetic required/argv credential exchange');
+        if(url.searchParams.get('GUAC_ID')==='vnc-repeat'&&!repeatedChallenge){repeatedChallenge=true;authenticated=false;send('required','password');return;}
+        setTimeout(()=>{if(!socket.destroyed)draw();},300);
       } else if(interactive&&s.name==='password'){credentials.password='';send('error','Synthetic VNC authentication rejected',769);send('disconnect');}
     }
     if(op==='get'&&args[0]==='1'&&args[1]==='/'){listing=true;send('body',1,41,'application/vnd.glyptodon.guacamole.stream-index+json','/');}

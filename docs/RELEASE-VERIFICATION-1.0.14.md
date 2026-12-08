@@ -1,6 +1,6 @@
 # 1.0.14 private candidate verification
 
-Version 1.0.14 / code 27 continues the 1.0.13 sign-in/layout candidate and its typing controls. It preserves `dev.guacandroid` and the original signing identity. Publication is conditional on the remaining history-privacy decision; this document does not announce an available release.
+Version 1.0.14 / code 27 continues the 1.0.13 sign-in/layout candidate and its typing controls. It preserves `dev.guacandroid` and the original signing identity. The owner-authorized history remediation preserves every application file and the previously validated APK bytes. This remains a private prerelease pending phone acceptance.
 
 ## Changes
 
@@ -19,7 +19,8 @@ The unchanged 1.0.13 screen implementation retains its recorded emulator phone/t
 
 ## Exact artifact
 
-- Build commit: `3528a4ccb5266eaa71a7b3967f8c2221a41fdd0d`.
+- Original APK build commit: `3528a4ccb5266eaa71a7b3967f8c2221a41fdd0d`.
+- Its metadata-rewritten counterpart: `7c4bbaeeac2c58dd2379ab81f39792d8c04b7f78`; the Git tree is identical. The APK was **not rebuilt** from this new commit ID.
 - APK: `GuacAndroid-1.0.14-27-release.apk` (7,722,247 bytes).
 - SHA-256: `6928EDF769DF0A731BEECE104E7D65D764C34859B7C17D207316770DC6CBE180`.
 - Package: `dev.guacandroid`; version 1.0.14/code 27; minimum Android API 26.
@@ -32,6 +33,6 @@ Subsequent verification-document updates do not change the application build inp
 
 No owner acceptance of this candidate on a phone is recorded. An eventual first private release must therefore be a prerelease. Real Cloudflare/identity-provider acceptance and real-server file transfers remain unverified; fixture tests are labelled as such. Continuous pixel caret following remains experimental and off by default. The client uses WebSocket; no HTTP tunnel fallback is claimed.
 
-The focused security review found no unresolved confirmed critical/high vulnerability within its documented scope. It is not an exhaustive security guarantee. Historical author metadata still requires an explicit private-retention decision or separately authorized remediation before publication. Repository visibility, licensing and public vulnerability reporting remain separate gates before any public distribution.
+The focused security review found no unresolved confirmed critical/high vulnerability within its documented scope. It is not an exhaustive security guarantee. The authorized rewrite removes the historical personal author address from active branch ancestry. Private recovery archives and retained GitHub commit/PR/CI references may still contain the original object; those copies are not erased by a force push and remain an explicit public-visibility gate. Repository visibility, licensing and public vulnerability reporting remain separate gates before any public distribution.
 
 See [security model](SECURITY-REVIEW.md), [privacy](../PRIVACY.md), [release process](RELEASE-CANDIDATE-PROCESS.md), [authentication](AUTHENTICATION.md), [troubleshooting](TROUBLESHOOTING.md), [experimental behavior](EXPERIMENTAL.md) and the [phone checklist](PHONE-CHECKLIST.md).

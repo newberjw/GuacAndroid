@@ -1,6 +1,6 @@
 # Development workflow
 
-The GitHub home is [newberjw/GuacAndroid](https://github.com/newberjw/GuacAndroid), private and maintained by one owner. Use the private [development board](https://github.com/users/newberjw/projects/1). Public availability and the project license are separate owner decisions. The existing source history is retained. In December 2026, an owner-authorized metadata-only rewrite replaced one historical personal author address and the necessary descendant commit IDs; file trees, messages and merge structure were preserved. Do not reintroduce pre-remediation ancestry from an old clone or recovery bundle.
+The GitHub home is [newberjw/GuacAndroid](https://github.com/newberjw/GuacAndroid), maintained by one owner. The [development board](https://github.com/users/newberjw/projects/1) remains private, including after repository publication. The owner has accepted 1.0.14/code 27 and authorized its public transition after licensing and retained-history privacy gates pass. The repository remains private while those gates are unresolved; no license choice is implied by publication authorization. The existing source history is retained. In December 2026, an owner-authorized metadata-only rewrite replaced one historical personal author address and the necessary descendant commit IDs; file trees, messages and merge structure were preserved. Do not reintroduce pre-remediation ancestry from an old clone or recovery bundle.
 
 ## Daily work
 
@@ -37,4 +37,4 @@ Do not commit local SDK paths, credentials, signing files, generated caches or d
 
 Add the existing source checkout to GitHub Desktop. Keep its parent workspace outside the repository. Desktop includes Git, and GitHub CLI authenticates separately. The optional lab helpers require a local manager and runtime. See [BUILDING](BUILDING.md) for portable source checks and [SIGNING](SIGNING.md) for local production signing.
 
-Before making the repository public, approve the license/copyright attribution, review source and history for private material, enable an appropriate private security-reporting channel, verify the build instructions and choose the first public GitHub release deliberately.
+Before making the repository public, resolve license/copyright attribution and retained hosted-history privacy, review final source/metadata/assets and passing CI, and preserve the accepted APK/tag. Enable and verify GitHub Private Vulnerability Reporting immediately during the public transition. Promote the existing v1.0.14 release; do not create a replacement or move its tag. See the [release process](RELEASE-CANDIDATE-PROCESS.md).

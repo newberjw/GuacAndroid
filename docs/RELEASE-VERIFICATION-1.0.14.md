@@ -1,6 +1,6 @@
-# 1.0.14 private candidate verification
+# 1.0.14 verification and owner acceptance
 
-Version 1.0.14 / code 27 continues the 1.0.13 sign-in/layout candidate and its typing controls. It preserves `dev.guacandroid` and the original signing identity. The owner-authorized history remediation preserves every application file and the previously validated APK bytes. This remains a private prerelease pending phone acceptance.
+Version 1.0.14 / code 27 continues the 1.0.13 sign-in/layout candidate and its typing controls. It preserves `dev.guacandroid` and the original signing identity. The owner-authorized history remediation preserves every application file and the previously validated APK bytes. The owner reported completed phone verification and accepted this exact APK on 8 December 2026. The public transition is authorized, with licensing and retained-history privacy gates still pending. The published tag and APK remain unchanged.
 
 ## Changes
 
@@ -31,8 +31,8 @@ Subsequent verification-document updates do not change the application build inp
 
 ## Limits and release gates
 
-No owner acceptance of this candidate on a phone is recorded. An eventual first private release must therefore be a prerelease. Real Cloudflare/identity-provider acceptance and real-server file transfers remain unverified; fixture tests are labelled as such. Continuous pixel caret following remains experimental and off by default. The client uses WebSocket; no HTTP tunnel fallback is claimed.
+Owner-reported phone acceptance is recorded for the exact hash above. No individual phone tests beyond that statement were supplied or inferred. The existing v1.0.14 release remains a private prerelease until the remaining public gates pass; acceptance need not be repeated. Real Cloudflare/identity-provider acceptance and real-server file transfers remain unverified; fixture tests are labelled as such. Continuous pixel caret following remains experimental and off by default. The client uses WebSocket; no HTTP tunnel fallback is claimed.
 
-The focused security review found no unresolved confirmed critical/high vulnerability within its documented scope. It is not an exhaustive security guarantee. The authorized rewrite removes the historical personal author address from active branch ancestry. Private recovery archives and retained GitHub commit/PR/CI references may still contain the original object; those copies are not erased by a force push and remain an explicit public-visibility gate. Repository visibility, licensing and public vulnerability reporting remain separate gates before any public distribution.
+The focused security review found no unresolved confirmed critical/high vulnerability within its documented scope. It is not an exhaustive security guarantee. The authorized rewrite removes the historical personal author address from active branch ancestry. Private recovery archives and retained GitHub commit/PR/CI references may still contain the original object; those copies are not erased by a force push and remain an explicit public-visibility gate. Licensing and the disposition of retained hosted identity copies remain unresolved. Public visibility and promotion are authorized once those gates pass. GitHub Private Vulnerability Reporting must be enabled and verified immediately after the permitted public transition; its public-only availability must not be treated as a prerequisite that can be fulfilled while private.
 
 See [security model](SECURITY-REVIEW.md), [privacy](../PRIVACY.md), [release process](RELEASE-CANDIDATE-PROCESS.md), [authentication](AUTHENTICATION.md), [troubleshooting](TROUBLESHOOTING.md), [experimental behavior](EXPERIMENTAL.md) and the [phone checklist](PHONE-CHECKLIST.md).

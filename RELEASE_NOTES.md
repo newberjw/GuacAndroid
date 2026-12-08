@@ -1,4 +1,10 @@
-# GuacAndroid 1.0.4
+# GuacAndroid release notes
+
+## 1.0.14 / code 27
+
+See [current changes](CHANGELOG.md#1014--owner-accepted-candidate), [exact artifact, owner acceptance and verification](docs/RELEASE-VERIFICATION-1.0.14.md), and [release v1.0.14](https://github.com/newberjw/GuacAndroid/releases/tag/v1.0.14). The owner accepted the existing APK after phone verification. Public promotion is authorized after licensing and retained-history privacy resolution. No rebuild or tag movement accompanies documentation updates.
+
+## Historical 1.0.4
 
 Local security candidate, version code 17.
 

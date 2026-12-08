@@ -27,15 +27,21 @@ class VncChallengeTest {
             scenario.onActivity{model=it.model;model.logout();model.select(ServerProfile("vnc-fixture","VNC fixture",TestEndpoint.base,"fixture-user"))}
             await("Gateway"){model.gateState=="none"};ui{model.login("fixture-user","fixture-password")};await("Login"){model.session!=null&&!model.busy}
             val account=model.session
-            listOf("vnc-interactive","vnc-before-sync").forEach { identifier ->
+            listOf("vnc-interactive","vnc-before-sync","vnc-repeat").forEach { identifier ->
                 val argc=state().getInt("argumentsReceived")
                 ui{model.open(RemoteConnection("fixture",identifier,"Interactive VNC fixture","vnc"))}
                 await("Password prompt vanished on first sync"){device.hasObject(By.text("Remote sign-in"))};SystemClock.sleep(1300)
                 assertTrue("First CONNECTED cleared challenge",device.hasObject(By.text("Remote sign-in")))
                 assertEquals(1,device.findObjects(By.clazz("android.widget.EditText")).size)
                 device.findObject(By.clazz("android.widget.EditText")).text="dummy-vnc-password"
-                device.findObject(By.text("Continue")).click();ready()
-                assertEquals(argc+1,state().getInt("argumentsReceived"));assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
+                device.findObject(By.text("Continue")).click()
+                if(identifier=="vnc-repeat"){
+                    await("Fresh same-fields challenge"){state().getInt("argumentsReceived")==argc+1&&device.hasObject(By.text("Remote sign-in"))&&device.findObject(By.clazz("android.widget.EditText"))?.text.orEmpty().isEmpty()}
+                    device.findObject(By.clazz("android.widget.EditText")).text="dummy-vnc-password"
+                    device.findObject(By.text("Continue")).click()
+                }
+                ready()
+                assertEquals(argc+if(identifier=="vnc-repeat")2 else 1,state().getInt("argumentsReceived"));assertFalse(device.hasObject(By.textStartsWith("Establishing remote")))
                 assertFalse(device.hasObject(By.text("Waiting for the remote display…")))
                 // Real touchscreen input immediately after the credential dialog, with letterboxing.
                 val origin=IntArray(2);var width=0;var height=0

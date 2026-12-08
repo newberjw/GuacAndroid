@@ -37,7 +37,7 @@ test('narrowing capture height cannot exclude the beginning of a horizontally sc
  const h=harness(),t=h.t;t.tick();assert.equal(t.roi.x,0);
  t.detector.target={x:500,y:100,w:2,h:29};t.detector.model={h:29};t.detector.lastSeen=500;
  t.frame();h.advance(40);assert.equal(t.roi.h,192);assert.equal(t.roi.x,0);
- t.searchPoint={x:500,y:114};t.anchor={x:100,y:100};t.close();t.arm({x:100,y:100});h.advance(300);t.tick();
+ t.searchPoint={x:500,y:114};t.anchor={x:100,y:100};t.close();t.arm({x:100,y:100});t.ime(true);h.advance(300);t.tick();
  assert.equal(t.roi.x,116);assert.equal(t.detector.target,null);
 });
 test('a focused IME restored after rotation re-arms fresh detection without a second button command',()=>{
@@ -76,7 +76,7 @@ test('slow synchronous analysis yields future work and coalesces frames without 
 
 test('fresh reopen evidence gets an acquisition window before any old-field retry',()=>{
  const h=harness(),t=h.t;t.anchor={x:100,y:620};t.searchPoint={x:1500,y:620};
- t.close();h.advance(10000);t.arm({x:100,y:620});h.advance(300);t.tick();
+ t.close();h.advance(10000);t.arm({x:100,y:620});t.ime(true);h.advance(300);t.tick();
  assert.ok(t.roi.x>700);h.advance(500);t.frame();h.advance(40);assert.ok(t.roi.x>700);
  h.advance(3000);t.frame();h.advance(40);assert.ok(t.roi.x>700);
  t.input();h.advance(300);t.frame();h.advance(40);assert.ok(t.roi.x>700);

@@ -1,4 +1,4 @@
-Current patch results: [1.0.2 maintenance validation](MAINTENANCE-1.0.2.md). Earlier maintenance results remain in [1.0.1 validation](MAINTENANCE-1.0.1.md). The initial-release results below remain historical.
+Current candidate: [1.0.14 release verification](RELEASE-VERIFICATION-1.0.14.md), with unchanged layout evidence from [1.0.13](SIGN-IN-LAYOUT-1.0.13.md). Everything below is historical initial-release evidence, not current release status. Earlier maintenance results remain linked for provenance.
 
 # Local release validation — 2026-10-10
 

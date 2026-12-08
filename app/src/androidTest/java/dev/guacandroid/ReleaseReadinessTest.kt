@@ -40,13 +40,15 @@ class ReleaseReadinessTest {
         assertFalse(NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("10.0.2.2"))
         val profiles=context.getSharedPreferences("servers",0);val previousProfiles=profiles.getString("profiles","[]");val selected=profiles.getString("selected-profile",null)
         val prefs=context.getSharedPreferences("session-controls",0);val previous=prefs.all.toMap()
+        // Hide pre-existing verifier profiles only for this process; do not delete their scoped credentials.
+        profiles.edit().putString("profiles","[]").remove("selected-profile").commit()
         device.setOrientationNatural();scenario=ActivityScenario.launch(MainActivity::class.java)
         try {
-            scenario.onActivity{a->model=a.model;model.logout();model.profiles.toList().forEach{model.delete(it)};model.save(ServerProfile("public-demo","Example Server","https://guacamole.example.com/","example-user"))}
+            scenario.onActivity{a->model=a.model;model.logout();model.save(ServerProfile("public-demo","Example Server","https://guacamole.example.com/","example-user"))}
             waitFor("Profile missing"){device.hasObject(By.text("Example Server"))};screenshot("01-server-profiles")
             tap("Edit");val fields=fields();assertEquals(2,fields.size)
             fields[0].text="Example Server Edited";tap("Save server");assertTrue(device.hasObject(By.text("Example Server Edited")));assertEquals("example-user",model.profiles.single{it.id=="public-demo"}.username)
-            tap("Delete");assertTrue(device.hasObject(By.text("No servers yet. Add a base URL to get started.")))
+            tap("Delete");tap("Delete");assertTrue(device.hasObject(By.text("No servers yet. Add the HTTPS address provided by your administrator.")))
             tap("Add server");val newFields=fields();newFields[0].text="Example Server";newFields[1].text="http://guacamole.example.com/";tap("Save server")
             assertTrue(device.hasObject(By.textContains("HTTPS is required")));assertFalse(device.hasObject(By.textContains("debug build")))
             newFields[1].text="https://guacamole.example.com/";tap("Save server")

@@ -29,7 +29,18 @@ for tool in (analyzer, aapt, signer):
         sys.exit('Required SDK tool missing: ' + str(tool))
 
 def run(tool, *options, check=True):
-    result = subprocess.run([str(tool), *map(str, options)], capture_output=True, text=True,
+    command = [str(tool)]
+    if os.name == 'nt' and tool in (analyzer, signer):
+        # Invoke the same official Java entry points without batch expansion of SDK
+        # paths containing spaces. Keep Java and every argument separate.
+        java = Path(os.environ.get('JAVA_HOME', '')) / 'bin/java.exe'
+        if not java.is_file():
+            sys.exit('Set JAVA_HOME to the documented JDK')
+        command = ([str(java), '-Dcom.android.sdklib.toolsdir=' + str(analyzer.parent.parent),
+                    '-classpath', str(analyzer.parent.parent / 'lib/apkanalyzer-classpath.jar'),
+                    'com.android.tools.apk.analyzer.ApkAnalyzerCli'] if tool == analyzer else
+                   [str(java), '-jar', str(signer.parent / 'lib/apksigner.jar')])
+    result = subprocess.run(command + list(map(str, options)), capture_output=True, text=True,
                             encoding='utf-8', errors='replace', timeout=90)
     if check and result.returncode:
         sys.exit(result.stderr or result.stdout)

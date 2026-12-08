@@ -30,7 +30,11 @@ class CaretTypingTest {
             waitFor("Discovery"){model.gateState=="none"};ui{model.login("fixture-user","fixture-password")};waitFor("Login"){model.session!=null&&!model.busy};ui{model.open(RemoteConnection("fixture","1","Geometry desktop","rdp"))}
             waitFor("Display"){model.live.controller?.sessionState=="connected"};controller=model.live.controller!!
             ui{controller.configure(DesktopSettings(false,1920,1080))};SystemClock.sleep(700)
-            js("""(()=>{const original=GuacTyping.prototype.tick;GuacTyping.prototype.tick=function(){window.__typing=this;return original.call(this);};return JSON.stringify({ok:true});})()""")
+            js("""(()=>{const original=GuacTyping.prototype.tick;GuacTyping.prototype.tick=function(){window.__typing=this;return original.call(this);};
+                window.__cost={capture:[],detect:[]};const capture=GuacCaret.capture,sample=GuacCaret.prototype.sample;
+                GuacCaret.capture=function(){const start=performance.now();try{return capture.apply(this,arguments);}finally{const a=window.__cost.capture;if(a.length<512)a.push(performance.now()-start);}};
+                GuacCaret.prototype.sample=function(){const start=performance.now();try{return sample.apply(this,arguments);}finally{const a=window.__cost.detect;if(a.length<512)a.push(performance.now()-start);}};
+                return JSON.stringify({ok:true});})()""")
             SystemClock.sleep(200)
             // Only the independent renderer sees these known image coordinates.
             js("""(()=>{window.__image={x:80,y:60,on:false};window.__draw=()=>{const t=window.__typing,c=t.display.getDefaultLayer().getCanvas(),x=c.getContext('2d'),p=window.__image;x.fillStyle='white';x.fillRect(0,0,c.width,c.height);if(p.on){x.fillStyle='black';x.fillRect(p.x,p.y,2,18);}t.frame();};window.__blink=setInterval(()=>{window.__image.on=!window.__image.on;window.__draw();},350);return JSON.stringify({ok:true});})()""")
@@ -53,6 +57,8 @@ class CaretTypingTest {
             ui{controller.keyboard()};centered()
             js("""(()=>{clearInterval(window.__blink);window.__image.on=false;window.__draw();return JSON.stringify({ok:true});})()""");waitFor("No caret must lose tracking"){metrics().getString("state")!="tracking"}
             ui{controller.hideKeyboard()};waitFor("Closed"){metrics().getString("state")=="closed"}
+            val costs=js("""JSON.stringify(Object.fromEntries(Object.entries(window.__cost).map(([name,values])=>{const a=values.slice().sort((x,y)=>x-y);return [name,{samples:a.length,medianMs:a[Math.floor(a.length*.5)]||0,p95Ms:a[Math.floor(a.length*.95)]||0,maxMs:a.at(-1)||0,totalMs:a.reduce((s,v)=>s+v,0)}]})))""")
+            instrument.sendStatus(0,android.os.Bundle().apply{putString("syntheticCaretTiming",costs.toString())})
             ui{model.live.disconnect()};waitFor("Connections"){model.remote==null&&!model.remoteClosing};assertNotNull(model.session)
         }finally{ui{model.logout()};scene.close();device.unfreezeRotation()}
     }

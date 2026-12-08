@@ -20,6 +20,10 @@ class AccessGrantStore(context:Context) {
     private fun digest(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
     private fun scope(profileId:String,server:ServerAddress)=org.json.JSONArray().put(profileId).put(server.toString()).toString()
     @Synchronized fun revision(profileId:String,server:ServerAddress)=revisions[scope(profileId,server)] ?: 0
+    @Synchronized fun contains(profileId:String,server:ServerAddress):Boolean {
+        val old=digest(server.toString())
+        return prefs.contains(digest(scope(profileId,server))) || (prefs.getString("owner-$old",null)==profileId && prefs.contains(old))
+    }
 
     /** Claim unambiguous v1 ciphertext once, using the profile list as it existed at upgrade. */
     @Synchronized fun indexLegacy(profiles:List<ServerProfile>) {

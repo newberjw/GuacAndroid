@@ -61,9 +61,9 @@ class GuacViewport {
         this.mode='custom';this.x=this.vw/2-this.typingPoint.x*this.scale;this.y=this.vh/2-this.typingPoint.y*this.scale;this.clamp();
     }
     suspendTyping(){if(this.typingSession){this.typingManual=true;this.typingAdjusted=true;}this.typingPoint=null;}
-    endTyping(){
+    endTyping(restore=true){
         const saved=this.typingSession,manual=this.typingAdjusted;this.typingSession=null;this.typingPoint=null;this.typingManual=false;this.typingAdjusted=false;
-        if(saved&&!manual){this.mode=saved.mode;this.scale=saved.mode==='fit'?Math.min(this.vw/this.w,this.vh/this.h):saved.mode==='fill'?this.vh/this.h:saved.mode==='actual'?1/this.dpr:saved.physical/this.dpr;this.x=this.vw/2-saved.nx*this.w*this.scale;this.y=this.vh/2-saved.ny*this.h*this.scale;}
+        if(restore&&saved&&!manual){this.mode=saved.mode;this.scale=saved.mode==='fit'?Math.min(this.vw/this.w,this.vh/this.h):saved.mode==='fill'?this.vh/this.h:saved.mode==='actual'?1/this.dpr:saved.physical/this.dpr;this.x=this.vw/2-saved.nx*this.w*this.scale;this.y=this.vh/2-saved.ny*this.h*this.scale;}
         this.panned=false;this.clamp();
     }
     pan(dx,dy) {this.suspendTyping();this.panned=true;this.x+=dx;this.y+=dy;this.clamp();}

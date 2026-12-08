@@ -17,9 +17,12 @@ class LiveSession(private val app:Application, private val model:AppModel) {
     var closing=false;private set
     private var visible=true
     var generation=0;private set
+    // Process-local capability for this exact session, never saved or exposed in diagnostics.
+    var notificationSessionId:String?=null;private set
     fun acquire(auth:LoginSession,connection:RemoteConnection,desktop:DesktopSettings):RemoteController {
         controller?.let{return it}
         val epoch=++generation
+        notificationSessionId=java.util.UUID.randomUUID().toString()
         val created=RemoteController(app,model.api,auth,connection,desktop,"sticky") { j ->
             if(epoch==generation) {
                 if(j.optString("type")=="authCheck" || (j.optString("type")=="status" && j.optString("state")=="error" && j.optInt("code") in setOf(0x301,0x303)))model.checkSession(auth)
@@ -41,7 +44,7 @@ class LiveSession(private val app:Application, private val model:AppModel) {
     private fun stopService(){serviceWanted=false;prefs.edit().putBoolean("active",false).apply();app.stopService(Intent(app,RemoteSessionService::class.java))}
     fun close(done:()->Unit={}) {
         val old=controller
-        ++generation;stopService()
+        ++generation;notificationSessionId=null;stopService()
         if(old==null){done();return}
         closing=true
         old.dispose{if(controller===old)controller=null;closing=false;done()}

@@ -1,9 +1,13 @@
 # Security reporting
 
-Do not report exploitable vulnerabilities or credentials in public issues.
+This repository is private. Authorized collaborators can open a **sanitized issue in this private repository** titled “Security report coordination”, addressed to maintainer `newberjw`. State the affected version and broad impact only; request an agreed confidential channel before sharing exploit details. Collaborators and notification recipients can see private issues. An issue is not a secret vault: never post credentials, private server addresses or remote content.
 
-This repository is currently private. No personal contact address or externally accessible vulnerability-reporting channel has been approved. Before public release, the maintainer must enable GitHub Private Vulnerability Reporting and test its **Security → Report a vulnerability** form. If that channel is unavailable, request an agreed private channel without posting exploit details or sensitive data. Ordinary development issues must remain sanitized even in this private repository.
+GitHub Private Vulnerability Reporting is documented for public repositories. Its endpoint was unavailable for this private repository when checked in December 2026; the Report a vulnerability form is not advertised as an available channel. Before public visibility, the maintainer must enable and verify that route or approve another confidential contact method. No personal email or response-time guarantee is supplied.
 
-Include the app version, Android/WebView versions, impact, reproducible steps against a sanitized server, and the smallest non-secret evidence needed. Do not include real URLs, tokens, passwords, private keys, private remote content or unredacted network captures. Coordinate disclosure with the maintainer; no guaranteed response SLA is offered.
+After a channel is agreed, include app/Android/WebView versions, practical impact and minimal reproduction using disposable data. Do not test another person's server without permission. Coordinate disclosure with the maintainer.
 
-Only the initial approved public version will be supported at launch. Keep Android System WebView and the Guacamole server updated. The application cannot patch server/guacd vulnerabilities. See [privacy](PRIVACY.md) for storage and trust boundaries, including opt-in AES-GCM password storage. The credential scope includes profile, full normalized URL and username; API redirects are not followed. Legacy backup, cloud backup and device-transfer exclusions cover the new private preferences. Report any credential isolation, plaintext persistence, automatic retry or logout-suppression defect privately. Security review and automated scanners do not prove absence of vulnerabilities.
+## Supported versions
+
+During private prerelease testing, fixes target the latest identified candidate. Older development candidates receive no backport commitment. No stable public release or support SLA is announced. Install only an original-signer update identified by the maintainer. Keep Android/System WebView and the Guacamole server updated; the app cannot patch guacd or remote-server vulnerabilities.
+
+See [security model](docs/SECURITY-REVIEW.md), [privacy](PRIVACY.md) and [release gates](docs/RELEASE-CANDIDATE-PROCESS.md). Scanners and tests do not establish an absolute absence of vulnerabilities.

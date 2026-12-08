@@ -3,7 +3,7 @@
 class GuacTyping {
     constructor(geometry,display,paint,notify,ready){
         Object.assign(this,{geometry,display,paint,notify,ready});this.detector=new GuacCaret();
-        this.canvas=document.createElement('canvas');this.experimental=false;this.visible=false;this.anchor=null;this.searchStarted=performance.now();
+        this.canvas=document.createElement('canvas');this.opening=true;this.restore=true;this.experimental=false;this.visible=false;this.anchor=null;this.searchStarted=performance.now();
         this.timer=setInterval(()=>this.tick(),120);this.status('closed');
     }
     frame(){
@@ -19,25 +19,51 @@ class GuacTyping {
         this.frameTask=setTimeout(()=>{this.frameTask=null;if(epoch===this.epoch)this.tick();},Math.max(0,due-performance.now()));
     }
     status(state){if(this.state!==state){this.state=state;this.notify(state,this.experimental);}}
-    arm(point){
+    configure(options){
         if(this.stopped)return;
+        const changed=this.opening!==options.opening||this.experimental!==options.following;
+        this.opening=options.opening===true;this.experimental=options.following===true;this.restore=options.restore===true;
+        this.debug=options.debug===true;if(!this.debug)this.movements=null;
+        if(changed){
+            this.clear();this.pendingCenter=false;this.zoomed=true;this.caretZoomed=true;
+            if(!this.opening&&!this.experimental){
+                this.armed=false;this.resumePending=false;this.geometry.endTyping(false);this.paintIfChanged();this.status('disabled');
+            }else if(this.visible){
+                // A preference change is not another keyboard opening or focus event.
+                const manual=this.geometry.typingManual;this.geometry.beginTyping();this.armed=true;this.wasVisible=true;
+                if(manual)this.navigation();else this.status(this.experimental?'searching':'anchor');
+            }
+        }
+        this.notify(this.state,this.experimental);
+    }
+    arm(point,alreadyVisible=false){
+        if(this.stopped||(!this.opening&&!this.experimental))return;
+        if(this.visible||alreadyVisible||(this.armed&&this.wasVisible)){
+            // Resume only from fresh evidence; never replay opening at a stale seed.
+            if(!this.armed){this.geometry.beginTyping();this.armed=true;this.zoomed=true;this.caretZoomed=true;this.settle();}
+            if(this.experimental)this.input();return;
+        }
         const g=this.geometry;
         const same=point&&this.anchor&&point.x===this.anchor.x&&point.y===this.anchor.y;
         // Retain a search location, never evidence. Closing/reopening must not
         // drag a multiline search back to the historical click. A new click wins.
         const seed=same&&this.searchPoint?this.searchPoint:point;
         this.anchor=point?{...point}:null;this.searchPoint=seed?{...seed}:null;
-        g.beginTyping();this.clear();this.resumePending=false;this.caretZoomed=false;this.zoomed=false;this.pendingCenter=true;this.armed=true;this.settle();
+        g.beginTyping();this.clear();this.wasVisible=false;this.resumePending=false;this.caretZoomed=!this.opening;this.zoomed=!this.opening;this.pendingCenter=false;this.armed=true;this.settle();
     }
     ime(visible){
-        if(this.stopped||visible===this.visible)return;this.visible=visible;
+        if(this.stopped||visible===this.visible)return;
+        if(visible&&!this.armed&&(this.opening||this.experimental)){const manual=this.closedManual;this.arm(this.anchor);if(manual)this.navigation();}
+        this.visible=visible;
         // Android can hide and restore the focused IME during rotation without
         // another Show Keyboard command. Re-arm from fresh evidence on return.
-        if(visible&&!this.armed&&this.anchor){const manual=this.closedManual;this.arm(this.anchor);if(manual)this.navigation();}
+        // Cancel evidence/work immediately, but restore only after insets settle.
+        // A rapid hide/show is one viewing session, not a stale-anchor reopening.
+        if(!visible&&this.armed){this.wasVisible=true;this.clear();}
         this.settle();
     }
-    settle(){this.settled=performance.now()+280;if(!this.geometry.typingManual)this.pendingCenter=true;}
-    click(point){this.anchor={...point};this.searchPoint={...point};this.clear();this.resumePending=false;this.caretZoomed=false;if(this.visible){this.geometry.beginTyping();this.pendingCenter=true;this.settle();}}
+    settle(){this.settled=performance.now()+280;}
+    click(point){this.anchor={...point};this.searchPoint={...point};this.clear();this.resumePending=false;this.caretZoomed=true;if(this.visible&&(this.opening||this.experimental)){this.geometry.beginTyping();this.armed=true;this.pendingCenter=false;this.settle();}}
     gesture(active){this.touching=active;if(!active&&this.resumePending){this.resumePending=false;this.input();}}
     navigation(){
         if(!this.geometry.typingSession)return;
@@ -72,11 +98,11 @@ class GuacTyping {
         this.lastInput=now;
         this.pendingCenter=false;
     }
-    enable(value){this.experimental=value;this.clear();this.notify(this.state,value);if(this.visible)this.arm(this.anchor);}
+    enable(value){this.configure({opening:this.opening,following:value,restore:this.restore,debug:this.debug});}
     clear(retainDescription=false){this.epoch=(this.epoch||0)+1;clearTimeout(this.frameTask);this.frameTask=null;this.detector.reset();if(!retainDescription)this.lastConfirmed=null;this.navigationPaused=false;this.resumeHint=null;this.searchStarted=performance.now();this.roi=null;this.recoveryPoint=null;this.recoveryStep=0;this.recoveryChanged=null;this.recoveryRevision=-1;this.sampled=-1;this.canvas.width=this.canvas.height=0;}
     pause(){if(!this.geometry.typingSession)return;this.geometry.typingManual=true;this.geometry.typingPoint=null;this.clear();this.status('paused');}
-    close(){this.closedManual=this.geometry.typingManual;this.armed=false;this.resumePending=false;this.clear();this.geometry.endTyping();this.paint();this.status('closed');}
-    stop(){this.stopped=true;clearInterval(this.timer);clearTimeout(this.frameTask);this.detector.reset();this.canvas.width=this.canvas.height=0;}
+    close(){this.visible=false;this.closedManual=this.geometry.typingManual;this.armed=false;this.resumePending=false;this.clear();this.geometry.endTyping(this.restore);this.trace('keyboard-close',this.restore?'restore-if-unadjusted':'retain-view');this.paint();this.status('closed');}
+    stop(){this.stopped=true;this.armed=false;this.visible=false;this.resumePending=false;clearInterval(this.timer);this.clear();}
     tick(){
         if(!this.armed||performance.now()<this.settled)return;
         if(!this.visible){if(this.wasVisible){this.wasVisible=false;this.close();}return;}
@@ -85,9 +111,14 @@ class GuacTyping {
         const g=this.geometry;if(g.typingManual){this.navigation();return;}
         if(this.touching)return;
         const size=g.w+','+g.h;if(size!==this.remoteSize){this.remoteSize=size;this.roi=null;this.clear();}
+        if(!this.zoomed){
+            // Search locations are not focus evidence. Following magnifies the
+            // current useful view until fresh pixels justify centering elsewhere.
+            const point=this.experimental||!this.anchor?g.remote(g.vw/2,g.vh/2):this.anchor;
+            g.centerTyping(point,18,true);this.trace('keyboard-open',this.experimental||!this.anchor?'view-center':'last-click');this.zoomed=true;this.paint();
+        }
+        if(!this.experimental){this.status('anchor');return;}
         if(!this.anchor){this.status('no-target');return;}
-        if(!this.zoomed){g.centerTyping(this.searchPoint||this.anchor,18,true);this.zoomed=true;this.paint();}
-        if(!this.experimental){if(this.pendingCenter){g.centerTyping(this.anchor);this.paintIfChanged();this.pendingCenter=false;}this.status('anchor');return;}
         // Home/clearing a long field may move the caret completely outside the
         // last tracked region. Retry the original field area only after evidence
         // has been absent, with a bounded dwell at each location. A click is a
@@ -153,7 +184,7 @@ class GuacTyping {
                 }
                 this.recoveryPoint=null;this.recoveryStep=0;this.recoveryChanged=null;this.searchPoint={x:target.x+target.w/2,y:target.y+target.h/2};
                 if(this.detector.visibleEvidence)this.lastConfirmed={description:{...this.detector.model},size:this.remoteSize,at:performance.now()};
-                g.centerTyping(this.searchPoint,target.h,!this.caretZoomed);this.caretZoomed=true;this.paintIfChanged();
+                g.centerTyping(this.searchPoint,target.h,this.opening&&!this.caretZoomed);this.trace('caret-follow','confirmed-pixels');this.caretZoomed=true;this.paintIfChanged();
             }
             this.status(this.detector.state);
         }catch(_){this.detector.reset();this.status('unavailable');}
@@ -164,6 +195,12 @@ class GuacTyping {
             const elapsed=performance.now()-analysisStart;
             this.analysisAfter=performance.now()+(elapsed>100?400:elapsed>33?Math.min(150,elapsed*2):0);
         }
+    }
+    trace(reason,source){
+        // Opt-in debug diagnostics: bounded geometry/reasons, never pixels or text.
+        if(!this.debug)return;
+        const g=this.geometry;this.movements=(this.movements||[]).slice(-31);
+        this.movements.push({reason,source,at:performance.now(),x:g.x,y:g.y,scale:g.scale});
     }
     paintIfChanged(){const g=this.geometry,key=[g.x,g.y,g.scale,g.vw,g.vh].join(',');if(key!==this.lastPaint){this.lastPaint=key;this.paint();}}
 }

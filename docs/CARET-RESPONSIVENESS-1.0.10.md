@@ -5,8 +5,8 @@ long field. **Generic continuous caret tracking is still unfinished, session-onl
 off by default.** Working keyboard-opening zoom and keyboard-open navigation remain.
 Physical-phone responsiveness has not been established by these emulator results.
 
-The silent December 2 phone recording shows partial first-field following, followed
-by loss in another field. No spoken feedback was inferred. Manual navigation after
+Recorded phone feedback showed intermittent caret following in the first field
+and loss of tracking in another field. Manual navigation after
 the loss was not counted as tracking, and the disconnect dialog was not treated as
 evidence of the following screen.
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.14 — private security-verification candidate
+
+- Bind notification Disconnect to the exact live session; cancel/reject obsolete actions after replacement or process loss.
+- Preserve 1.0.13 sign-in/layout and 1.0.12 typing controls. Continuous following stays experimental and off by default.
+- Update the test-only JSON parser for its numeric-input advisory; normal APK runtime dependencies are unchanged.
+- Correct Windows APK verification, complete the JavaScript check set in the build helper, and consolidate authentication/privacy/security/build/release documentation.
+- Add wrong-origin redirect, untrusted WebView and obsolete-notification regressions. See [verification and remaining phone checks](docs/RELEASE-VERIFICATION-1.0.14.md).
+
+## 1.0.13 — private sign-in and adaptive-layout candidate
+
+- Separate server profiles, Cloudflare browser authorization, Guacamole accounts and remote-computer prompts, with concise data-handling explanations.
+- Reopen the active browser request, choose another browser, check completion, cancel or start fresh. Bound retries, preserve saved grants on cancellation, and reject stale/invalid responses.
+- Constrain wide forms and make compact-window/large-text forms, dialogs, connection lists and session panels scrollable.
+- Move continuous caret following into Advanced / Experimental, retaining explicit saved preferences and the independent 1.0.12 opening/restore/full-off controls.
+- See [candidate validation and phone checklist](docs/SIGN-IN-LAYOUT-1.0.13.md). This is not a published release or a claim of reliable generic caret tracking.
+
+## 1.0.12 — private typing-controls candidate
+
+- Separate opening zoom, continuous following and restore-on-close, with an explicit full-off action.
+- Preserve the view on repeated Show Keyboard and cover Trackpad letterboxing during typing assistance.
+- See [typing-control validation](docs/TYPING-CONTROLS-1.0.12.md). Real-world detection limitations remain.
+
 ## 1.0.11 — experimental caret-resumption candidate
 
 - Improve acquisition of solid block and underline carets and revalidate retained, untrusted evidence after manual navigation without changing remote focus or chosen zoom.

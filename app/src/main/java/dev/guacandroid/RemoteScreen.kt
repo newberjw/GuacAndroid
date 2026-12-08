@@ -54,7 +54,8 @@ import kotlin.math.roundToInt
     var received by remember(attempt){mutableStateOf<String?>(null)}
     var clipStatus by remember(attempt){mutableStateOf("No clipboard text received from the remote session yet.")}
     var typingState by remember(attempt){mutableStateOf("closed")}
-    var typingExperimental by remember(attempt){mutableStateOf(false)}
+    var typingSettings by remember{mutableStateOf(TypingViewSettings.read(preferences))}
+    var experimentalExpanded by remember{mutableStateOf(typingSettings.following)}
     var disconnect by remember{mutableStateOf(false)}
     var exitAfterDisconnect by remember{mutableStateOf(false)}
     var cad by remember{mutableStateOf(false)}
@@ -63,6 +64,7 @@ import kotlin.math.roundToInt
     var resolutionPanel by remember{mutableStateOf(false)}
     var resolutionStatus by remember(attempt){mutableStateOf("")}
     var requiredFields by remember(attempt){mutableStateOf<List<String>>(emptyList())}
+    var credentialPrompt by remember(attempt){mutableIntStateOf(0)}
     var scriptWarning by remember(attempt){mutableStateOf(false)}
     var diagnosticsCopied by remember(attempt){mutableStateOf(false)}
     var audioEnabled by remember{mutableStateOf(preferences.getBoolean("remote-audio",true))}
@@ -109,8 +111,8 @@ import kotlin.math.roundToInt
             "pointerReleased"->drag=false
             "clipboard"->{received=j.optString("text");clipStatus="Received plain text from the remote session."}
             "clipboardStatus"->clipStatus=j.optString("message")
-            "typingStatus"->{typingState=j.optString("state");typingExperimental=j.optBoolean("experimental")}
-            "required"->requiredFields=RemoteCredentials.fields(j.getJSONArray("fields"))
+            "typingStatus"->{typingState=j.optString("state")}
+            "required"->{credentialPrompt++;requiredFields=RemoteCredentials.fields(j.getJSONArray("fields"))}
             "requiredDone"->requiredFields=emptyList()
             "scriptWarning"->scriptWarning=true
             "resolution"->{val size="${j.optInt("width")} × ${j.optInt("height")}";resolutionStatus=when(j.optString("state")) {
@@ -158,7 +160,7 @@ import kotlin.math.roundToInt
             }
         }
         if(status !in setOf("connected","credentials")&&!controls) Surface(shape=RoundedCornerShape(20.dp),modifier=Modifier.align(Alignment.Center).padding(24.dp).widthIn(max=340.dp)) {
-            Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 if(status in setOf("connecting","waiting","unstable","disconnecting"))CircularProgressIndicator(Modifier.size(28.dp))
                 Text(when(status){"connecting","waiting"->if(attempt>0)"Reconnecting…" else "Establishing remote session…";"unstable"->"Waiting for the network…";"disconnecting"->"Disconnecting…";"error"->"Connection failed";else->"Session disconnected"},style=MaterialTheme.typography.titleMedium)
                 Text(connection.name)
@@ -181,9 +183,9 @@ import kotlin.math.roundToInt
                         Text("Session Controls",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                         TextButton(onClick={controls=false;if(tab=="Clip")controller.hideKeyboard()}){Text("Close")}
                     }
-                    SessionTabs(tab){tab=it}
-                    HorizontalDivider(Modifier.padding(vertical=10.dp))
                     Column(Modifier.weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        SessionTabs(tab){tab=it}
+                        HorizontalDivider(Modifier.padding(vertical=10.dp))
                         when(tab) {
                             "Mouse"->{
                                 Text("Mouse & Navigation",style=MaterialTheme.typography.titleSmall)
@@ -218,34 +220,22 @@ import kotlin.math.roundToInt
                                 Controls(columns=4) {listOf("Tab" to 0xFF09,"Esc" to 0xFF1B,"Enter" to 0xFF0D,"⌫" to 0xFF08).forEach{(name,key)->Action(name,enabled){cmd("key","key",key)}}}
                                 Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                     Action("↑",enabled,modifier=Modifier.width(72.dp)){cmd("key","key",0xFF52)}
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("←" to 0xFF51,"↓" to 0xFF54,"→" to 0xFF53).forEach{(name,key)->Action(name,enabled,modifier=Modifier.width(72.dp)){cmd("key","key",key)}}}
+                                    Row(Modifier.widthIn(max=232.dp).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("←" to 0xFF51,"↓" to 0xFF54,"→" to 0xFF53).forEach{(name,key)->Action(name,enabled,modifier=Modifier.weight(1f)){cmd("key","key",key)}}}
                                 }
                                 Action("Ctrl+Alt+Delete",enabled){cad=true}
                                 TextButton(onClick={controller.release()},enabled=enabled){Text("Release all keys (recovery)")}
-                                Text(when(typingState){
-                                    "tracking"->"Experimental: following a detected caret-shaped pixel pattern."
-                                    "anchor"->"Zoomed to the selected area. Moving caret tracking is off."
-                                    "paused"->"Typing follow paused. Show Keyboard resumes."
-                                    "ambiguous"->"Multiple possible carets; following stopped."
-                                    "lost"->"Caret lost; following stopped."
-                                    "no-target"->"Click a remote text field first."
-                                    "unavailable"->"Pixel detection unavailable; view remains adjustable."
-                                    "searching"->"Looking for a blinking caret near the selected area…"
-                                    else->"Show Keyboard magnifies and centers the selected area."
-                                },style=MaterialTheme.typography.bodySmall)
-                                Row(verticalAlignment=Alignment.CenterVertically){Switch(typingExperimental,{cmd("typingExperimental","enabled",it)},modifier=Modifier.semantics{contentDescription="Experimental pixel caret following"});Text("Experimental caret following",Modifier.padding(start=8.dp))}
-                                Text("Off by default. Local pixel analysis can lose the caret or mistake animations for it. Pan or zoom pauses following; Show Keyboard resumes. Closing the keyboard restores your previous view unless you adjusted it.",style=MaterialTheme.typography.bodySmall)
+                                Text("Typing view settings are at the bottom of Display.",style=MaterialTheme.typography.bodySmall)
                             }
                             "Display"->{
                                 Text("View On This Phone",style=MaterialTheme.typography.titleSmall)
-                                ActionRow {
-                                    Action("Fit Screen",enabled,viewMode=="fit",Modifier.weight(1f)){controller.command("fit")}
-                                    Action("Fill Height",enabled,viewMode=="fill",Modifier.weight(1f)){controller.command("fill")}
-                                    Action("Actual Size",enabled,viewMode=="actual",Modifier.weight(1f)){controller.command("one")}
+                                Controls {
+                                    Action("Fit Screen",enabled,viewMode=="fit"){controller.command("fit")}
+                                    Action("Fill Height",enabled,viewMode=="fill"){controller.command("fill")}
+                                    Action("Actual Size",enabled,viewMode=="actual"){controller.command("one")}
                                 }
-                                ActionRow {
-                                    Action("Zoom −",enabled,modifier=Modifier.weight(1f)){cmd("zoom","factor",.8)}
-                                    Action("Zoom +",enabled,modifier=Modifier.weight(1f)){cmd("zoom","factor",1.25)}
+                                Controls(columns=2) {
+                                    Action("Zoom −",enabled){cmd("zoom","factor",.8)}
+                                    Action("Zoom +",enabled){cmd("zoom","factor",1.25)}
                                 }
                                 Text("Remote: ${geometry.substringBefore(" · ")}\nView: ${viewMode.replaceFirstChar{it.uppercase()}} · ${geometry.substringAfter(" · ","—")}",style=MaterialTheme.typography.bodySmall)
                                 Text("Fit centers the whole desktop. Fill height reaches the top and bottom; pan to reach the sides. Actual size is one remote pixel per phone pixel. Pinch to zoom in Trackpad or Pan mode.",style=MaterialTheme.typography.bodySmall)
@@ -261,6 +251,28 @@ import kotlin.math.roundToInt
                                     Text("Show System Bars",Modifier.padding(start=10.dp))
                                 }
                                 Text("Off uses the full window. Edge swipes still reveal Android navigation. Pan can bring desktop edges clear of a camera cutout.",style=MaterialTheme.typography.bodySmall)
+                                HorizontalDivider()
+                                Text("Typing View",style=MaterialTheme.typography.titleSmall)
+                                fun typingSetting(value:TypingViewSettings){typingSettings=value;value.save(preferences);controller.command(value.json())}
+                                Row(verticalAlignment=Alignment.CenterVertically){Switch(typingSettings.opening,{typingSetting(typingSettings.copy(opening=it))},modifier=Modifier.semantics{contentDescription="Zoom on keyboard open"});Text("Zoom on keyboard open",Modifier.padding(start=8.dp))}
+                                Row(verticalAlignment=Alignment.CenterVertically){Switch(typingSettings.restore,{typingSetting(typingSettings.copy(restore=it))},modifier=Modifier.semantics{contentDescription="Restore view on keyboard close"});Text("Restore view on keyboard close",Modifier.padding(start=8.dp))}
+                                TextButton(onClick={typingSetting(typingSettings.copy(opening=false,following=false))},enabled=!typingSettings.disabled){Text(if(typingSettings.disabled)"Typing assistance is off" else "Turn off typing assistance")}
+                                TextButton(onClick={experimentalExpanded=!experimentalExpanded},modifier=Modifier.semantics{contentDescription="Advanced typing settings";stateDescription=if(experimentalExpanded)"Expanded" else "Collapsed"}){Text("Advanced / Experimental · "+if(typingSettings.following)"On" else "Off")}
+                                if(experimentalExpanded){
+                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(typingSettings.following,{typingSetting(typingSettings.copy(following=it))},modifier=Modifier.semantics{contentDescription="Experimental pixel caret following"});Text("Experimental caret following",Modifier.padding(start=8.dp))}
+                                    Text("Continuous pixel following may miss the caret, choose an incorrect target or affect responsiveness. Off by default. Your explicit saved choice is preserved.",style=MaterialTheme.typography.bodySmall)
+                                }
+                                Text(if(typingSettings.disabled)"No typing zoom, recentering or pixel analysis. Manual navigation and keyboard resizing still work." else when(typingState){
+                                    "tracking"->"Following a detected caret-shaped pixel pattern."
+                                    "paused"->"Following paused for navigation. Typing or Show Keyboard resumes the search."
+                                    "ambiguous"->"Multiple possible carets; following stopped."
+                                    "lost"->"Caret lost; following stopped."
+                                    "no-target"->"Click a remote text field to start a search."
+                                    "unavailable"->"Pixel detection unavailable; view remains adjustable."
+                                    "searching"->"Searching for a caret; keeping the current view."
+                                    else->if(typingSettings.following)"Following is experimental and can miss or mistake targets." else "Moving-caret following is off. Opening zoom uses the last remote click, which may not be a text field."
+                                },style=MaterialTheme.typography.bodySmall)
+                                Text("Following uses local pixels, not remote focus information. With following on, opening zoom keeps the viewing center until a caret is detected. Pan and pinch take priority. Restore applies only if you have not manually adjusted the view; off keeps your current zoom with normal desktop bounds.",style=MaterialTheme.typography.bodySmall)
                             }
                             "Session"->{
                                 Text(connection.name,style=MaterialTheme.typography.titleLarge)
@@ -302,7 +314,7 @@ import kotlin.math.roundToInt
     if(disconnect)SessionConfirmation("Disconnect from this desktop?",if(exitAfterDisconnect)"This closes the tunnel and exits GuacAndroid." else "Your Guacamole login stays active. You will return to Connections.","Disconnect",{disconnect=false;exitAfterDisconnect=false}){endSession()}
     if(cad)SessionConfirmation("Send Ctrl+Alt+Delete?","This goes to ${connection.name}.","Send",{cad=false}){controller.command("cad");cad=false}
     if(resolutionPanel)DesktopSizePanel(desktop,{resolutionPanel=false}){configure(it);resolutionPanel=false}
-    if(requiredFields.isNotEmpty())RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}
+    if(requiredFields.isNotEmpty())key(credentialPrompt){RemoteCredentialPanel(connection.name,requiredFields,{requiredFields=emptyList();endSession()}){values->requiredFields=emptyList();controller.command(JSONObject().put("type","arguments").put("values",JSONObject(values)))}}
 }
 
 @Composable private fun FileControls(files:RemoteFiles,enabled:Boolean,save:()->Unit,open:()->Unit) {
@@ -349,7 +361,8 @@ import kotlin.math.roundToInt
 @Composable private fun Controls(columns:Int=3,content:@Composable ()->Unit) {
     androidx.compose.ui.layout.Layout(content=content,modifier=Modifier.fillMaxWidth()) {items,constraints->
         val gap=8.dp.roundToPx()
-        val count=columns.coerceAtMost(((constraints.maxWidth+gap)/(64.dp.roundToPx()+gap)).coerceAtLeast(1))
+        val minimum=items.maxOfOrNull { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }?.coerceAtLeast(64.dp.roundToPx())?:64.dp.roundToPx()
+        val count=columns.coerceAtMost(((constraints.maxWidth+gap)/(minimum+gap)).coerceAtLeast(1))
         val width=((constraints.maxWidth-gap*(count-1))/count).coerceAtLeast(0)
         val cells=items.map{it.measure(constraints.copy(minWidth=width,maxWidth=width,minHeight=0))}
         val rows=cells.chunked(count);val heights=rows.map{row->row.maxOf{it.height}}

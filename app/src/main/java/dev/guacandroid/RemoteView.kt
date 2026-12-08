@@ -224,7 +224,7 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
                 val j = JSONObject(data)
                 when (j.optString("type")) {
                     "fileSystems","fileDirectory","fileStatus","fileOffer","fileUploadStarted","fileDone","fileChunk","fileEnd","fileRead" -> files.event(j)
-                    "ready" -> { ready = true;command(JSONObject().put("type","foreground").put("visible",visible)); publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","scrollSpeed").put("value",prefs.getFloat("scroll-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true))) }
+                    "ready" -> { ready = true;command(JSONObject().put("type","foreground").put("visible",visible)); publishSafeArea(); command(desktop.json()); command(JSONObject().put("type","modifierMode").put("mode",modifierPolicy)); val prefs=context.getSharedPreferences("session-controls",Context.MODE_PRIVATE);command(JSONObject().put("type","pointerSpeed").put("value",prefs.getFloat("pointer-speed",1f)));command(JSONObject().put("type","scrollSpeed").put("value",prefs.getFloat("scroll-speed",1f)));command(JSONObject().put("type","audio").put("enabled",prefs.getBoolean("remote-audio",true)));command(TypingViewSettings.read(prefs).json()) }
                     "open" -> if (ready && !ended) transport.open(j.optDouble("width", 1280.0).toInt(), j.optDouble("height", 720.0).toInt(), j.optDouble("dpi", 96.0).toInt(),(j.optJSONArray("audio")?:org.json.JSONArray()).let{a->(0 until minOf(a.length(),2)).map{a.optString(it)}.filter{it in setOf("audio/L8","audio/L16")}.distinct()})
                     "send" -> if (ready && !ended) {
                         val instruction=j.getString("data")
@@ -290,7 +290,11 @@ class RemoteController(context: Context, api: GuacamoleApi, auth: LoginSession, 
     }
     fun command(type: String) = command(JSONObject().put("type", type))
     fun configure(settings: DesktopSettings) { desktop=settings; command(settings.json()) }
-    fun keyboard() { command("typingFocus");keyboardFocus(true);ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT) }
+    fun keyboard() {
+        val shown=androidx.core.view.ViewCompat.getRootWindowInsets(web)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true
+        command(JSONObject().put("type","typingFocus").put("alreadyVisible",shown))
+        keyboardFocus(true);ime.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(ime, InputMethodManager.SHOW_IMPLICIT)
+    }
     fun hideKeyboard() { ime.flushComposition();keyboardFocus(false); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(ime.windowToken, 0) }
     fun release() { ime.clearComposition(); command("release") }
     fun dispose(done:()->Unit={}) {

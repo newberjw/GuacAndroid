@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
-    [ValidateSet('KeyboardNavigationTest','CaretTypingTest','PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
+    [ValidateSet('WebBoundaryTest','NotificationActionTest','GatewayBrowserTest','AdaptiveResizeTest','GatewayLifecycleTest','AdaptiveLayoutTest','KeyboardNavigationTest','TypingControlsTest','CaretTypingTest','PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest')]
     [string[]]$Classes=@('PhoneFeedbackTest','BackgroundSessionTest','VncChallengeTest','InvalidPointerTest','PasswordStorageTest','MaintenanceLoginTest','MaintenanceOverlayTest','ChromeLifecycleTest','ProtectedStorageTest','RecordingRegressionTest','ReleaseReadinessTest','RenderingAudioTest','TrackpadGestureTest','ViewportIntegrationTest'),
     [switch]$SkipInstall
 )
@@ -35,7 +35,7 @@ try {
     if([int](Device @('shell','getprop','ro.build.version.sdk')).Trim() -ge 33){Device @('shell','pm','grant','dev.guacandroid.releasecheck','android.permission.POST_NOTIFICATIONS') | Out-Null}
     # Separate instrumentation processes isolate the application-owned account model and UI caches.
     foreach($class in $Classes){
-        $limit=if($class -eq 'PhoneFeedbackTest'){360}else{240} # Two bounded 2 MiB transfers plus UI work.
+        $limit=if($class -eq 'AdaptiveLayoutTest'){600}elseif($class -eq 'PhoneFeedbackTest'){360}else{240}
         $text=Device @('shell','am','instrument','-w','-r','-e','screenshots','false','-e','fixtureBase','https://10.0.2.2:8786/','-e','class',"dev.guacandroid.$class",'dev.guacandroid.releasecheck.test/androidx.test.runner.AndroidJUnitRunner') $limit
         $text | Set-Content -LiteralPath (Join-Path $output "$class.log")
         if($text -notmatch 'OK \(\d+ tests?\)'){throw "$class failed; inspect app/build/reports/emulator/$class.log"}

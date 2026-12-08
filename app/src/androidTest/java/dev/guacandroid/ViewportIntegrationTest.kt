@@ -63,7 +63,7 @@ class ViewportIntegrationTest {
     private fun showMenu(section:String){assertTrue(device.wait(Until.hasObject(By.desc("Session controls")),4000));device.findObject(By.desc("Session controls")).click();tap(section)}
     private fun capture(name:String){if(InstrumentationRegistry.getArguments().getString("screenshots")=="false")return;val folder=File(instrumentation.targetContext.getExternalFilesDir(null),"v05-validation").apply{mkdirs()};assertTrue(device.takeScreenshot(File(folder,"$name.png")))}
     private fun close(a:Double,b:Double){assertEquals(a,b,.8)}
-    private fun configure(width:Int,height:Int){scenario.onActivity{it.activeRemote!!.configure(DesktopSettings(false,width,height))};waitFor("Remote size $width x $height not applied"){val g=geometry();kotlin.math.abs(g.getDouble("w")/g.getDouble("h")-width.toDouble()/height)<.002};SystemClock.sleep(500)}
+    private fun configure(width:Int,height:Int){scenario.onActivity{it.activeRemote!!.configure(DesktopSettings(false,width,height))};waitFor("Remote size $width x $height not applied"){val g=geometry();g.getDouble("rw")==width.toDouble()&&g.getDouble("rh")==height.toDouble()};SystemClock.sleep(500)}
     private fun assertNoPressSince(before:Int){val m=state().getJSONArray("mouse");for(i in before until m.length())assertEquals("Overlay leaked a mouse press",0,m.getJSONArray(i).getInt(2) and 31)}
     private fun keyEvents(start:Int):List<Pair<Int,Int>> {val a=state().getJSONArray("keys");return(start until a.length()).map{a.getJSONArray(it).let{v->v.getInt(0) to v.getInt(1)}}}
     private fun assertKeys(start:Int,expected:List<Pair<Int,Int>>){waitFor("Expected keyboard events did not arrive"){keyEvents(start).size>=expected.size};SystemClock.sleep(100);assertEquals(expected,keyEvents(start))}
@@ -189,9 +189,8 @@ class ViewportIntegrationTest {
             val input=AtomicReference<android.view.inputmethod.InputConnection>()
             scenario.onActivity{input.set(it.activeRemote!!.ime.onCreateInputConnection(EditorInfo()))}
             val keyStart=state().getJSONArray("keys").length()
-            instrumentation.runOnMainSync{input.get().commitText("c",1)};SystemClock.sleep(250)
-            val keys=state().getJSONArray("keys");val suffix=(keyStart until keys.length()).map{keys.getJSONArray(it).let{a->a.getInt(0) to a.getInt(1)}}
-            assertEquals(listOf(99 to 1,99 to 0),suffix)
+            instrumentation.runOnMainSync{input.get().commitText("c",1)}
+            assertKeys(keyStart,listOf(99 to 1,99 to 0))
             SystemClock.sleep(700);assertAutoSize();val keyboard=geometry();capture("v05-regression-05-keyboard")
             device.pressBack();SystemClock.sleep(1000);assertTrue(geometry().getDouble("vh")>keyboard.getDouble("vh"))
             assertAutoSize();showMenu("Keys");tap("Release all keys (recovery)")

@@ -122,4 +122,43 @@ class CloudflareAccessTest {
         assertThrows(AccessFailure::class.java) {AccessAttempt.decrypt(byteArrayOf(1),sender,secret)}
         assertThrows(AccessFailure::class.java) {AccessAttempt.decrypt(ByteArray(40),ByteArray(1),secret)}
     }
+    @Test fun transientTransferFailureRetainsSameRequestButDeadlineDoesNotReset() {
+        var now=0L;var calls=0
+        val http=okhttp3.OkHttpClient.Builder().addInterceptor{calls++;throw java.net.SocketTimeoutException("fixture")}.build()
+        val attempt=CloudflareAccess(http,{now},{}).begin(info());val url=attempt.browserUrl
+        assertTrue(assertThrows(AccessFailure::class.java){attempt.awaitGrant()}.retryable)
+        assertTrue(attempt.usable);assertEquals(url,attempt.browserUrl)
+        now=java.util.concurrent.TimeUnit.MINUTES.toNanos(5)
+        assertFalse(assertThrows(AccessFailure::class.java){attempt.awaitGrant()}.retryable)
+        assertFalse(attempt.usable);assertEquals(1,calls)
+    }
+    @Test fun retriesAreBoundedAcrossManualChecksAndTlsFailureIsTerminal() {
+        var calls=0
+        val provider=CloudflareAccess(okhttp3.OkHttpClient.Builder().addInterceptor{calls++;throw java.io.IOException("fixture")}.build(),{0},{})
+        val attempt=provider.begin(info())
+        repeat(10){assertThrows(AccessFailure::class.java){attempt.awaitGrant()}}
+        assertFalse(attempt.usable);assertEquals(10,calls)
+        assertThrows(AccessFailure::class.java){attempt.awaitGrant()};assertEquals(10,calls)
+        val tls=CloudflareAccess(okhttp3.OkHttpClient.Builder().addInterceptor{throw javax.net.ssl.SSLHandshakeException("fixture")}.build()).begin(info())
+        assertFalse(assertThrows(AccessFailure::class.java){tls.awaitGrant()}.retryable);assertFalse(tls.usable)
+    }
+    @Test fun pendingApprovalCannotCreateDuplicateCollectorsAndCancelRejectsLateWork() {
+        val entered=java.util.concurrent.CountDownLatch(1);val release=java.util.concurrent.CountDownLatch(1)
+        var calls=0
+        val attempt=CloudflareAccess(okhttp3.OkHttpClient.Builder().addInterceptor{
+            calls++;entered.countDown();release.await(3,java.util.concurrent.TimeUnit.SECONDS);throw java.io.IOException("fixture")
+        }.build()).begin(info())
+        val executor=java.util.concurrent.Executors.newSingleThreadExecutor()
+        try{
+            val task=executor.submit<AccessFailure>{assertThrows(AccessFailure::class.java){attempt.awaitGrant()}}
+            assertTrue(entered.await(3,java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(assertThrows(AccessFailure::class.java){attempt.awaitGrant()}.retryable)
+            assertEquals(1,calls);attempt.close();release.countDown();task.get(3,java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(attempt.usable)
+        }finally{release.countDown();attempt.close();executor.shutdownNow()}
+    }
+    @Test fun localNetworkGuidanceDoesNotClassifyPublicNamesByNumericPrefix() {
+        listOf("10.0.2.2","192.168.1.4","172.16.3.2","localhost","printer.local","[::1]","fd00::1","fe80::1234").forEach{assertTrue(it,LocalServer.likely(it))}
+        listOf("example.com","10.example.com","192.168.public.example","172.32.1.2","2001:4860::8888","8.8.8.8").forEach{assertFalse(it,LocalServer.likely(it))}
+    }
 }

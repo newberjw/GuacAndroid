@@ -11,11 +11,22 @@ Version 1.0.14 / code 27 continues the 1.0.13 sign-in/layout candidate and its t
 
 ## Completed checks
 
-The current correction passed 36 JVM tests, 112 JavaScript tests, and release lint with zero errors (46 warnings and three hints). Native regression coverage includes notification identity, WebView resource/origin restrictions, gateway lifecycle, saved-password/storage handling, background sessions, typing controls, clipboard/file fixtures, audio rendering, VNC prompts, adaptive resizing and release readiness.
+The current correction passed 36 JVM tests, 112 JavaScript tests, and release lint with zero errors (46 warnings and three hints). 18 native regression tests across 13 classes passed. Coverage includes notification identity, WebView resource/origin restrictions, gateway lifecycle, saved-password/storage handling, background sessions, typing controls, clipboard/file fixtures, audio rendering, VNC prompts, adaptive resizing and release readiness.
 
 The notification defect was reproduced against the old implementation before the fix. A mixed input/file test initially failed because the Keys panel had not attached immediately after rotation; a bounded UI-attachment wait corrected the test synchronization, and the full test then passed. This failure was before file transfer and is not evidence of a transfer-code defect.
 
-The unchanged 1.0.13 screen implementation retains its recorded emulator phone/tablet, font-scale and keyboard matrix. That evidence is reused only for unchanged layout code; it does not establish physical-phone or tablet acceptance. Exact final artifact hashes, build commit, signed-upgrade and stock-lab results belong in the candidate's verification record and release attachments after those operations finish.
+The unchanged 1.0.13 screen implementation retains its recorded emulator phone/tablet, font-scale and keyboard matrix. That evidence is reused only for unchanged layout code; it does not establish physical-phone or tablet acceptance. Stock-lab RDP/VNC login, saved-password reuse, passive input, application paste and bidirectional clipboard passed in a separate native test. The normal signed APK upgraded the existing 1.0.13 installation in place: original signer verified, preference bytes unchanged, and the existing encrypted credential remained readable. No uninstall, app-data clearing or phone installation was used.
+
+## Exact artifact
+
+- Build commit: `3528a4ccb5266eaa71a7b3967f8c2221a41fdd0d`.
+- APK: `GuacAndroid-1.0.14-27-release.apk` (7,722,247 bytes).
+- SHA-256: `6928EDF769DF0A731BEECE104E7D65D764C34859B7C17D207316770DC6CBE180`.
+- Package: `dev.guacandroid`; version 1.0.14/code 27; minimum Android API 26.
+- Certificate SHA-256: `C527D0EAFE4272C0E9C90903A49A8B179A83BE718CD0262F3357343A2187062F`.
+- Non-debuggable production package; system certificate validation; no test CA or verification fixture packaged; ARM64, ARMv7, x86_64 and x86 included.
+
+Subsequent verification-document updates do not change the application build inputs. Any eventual release must state this APK build commit separately from a later documentation/merge commit; it must use these exact bytes or identify and revalidate a new candidate.
 
 ## Limits and release gates
 

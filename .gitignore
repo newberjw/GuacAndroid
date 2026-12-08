@@ -28,6 +28,12 @@ keystore.properties
 # Local development infrastructure and recordings never belong in this source repository.
 Reports/Private/
 LabSecrets/
+# Private verification files can also be copied out of their usual directories.
+stock-account
+stock-desktop
+verification-password.txt
+maintenance-upgrade-baseline.json
+copied-session-diagnostics.txt
 *.mp4
 *.vhdx
 *.avd/

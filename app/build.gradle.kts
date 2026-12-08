@@ -10,8 +10,8 @@ android {
         applicationId = "dev.guacandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 26
-        versionName = "1.0.13"
+        versionCode = 27
+        versionName = "1.0.14"
         val projectUrl = providers.gradleProperty("projectUrl").orElse("").get()
         require(projectUrl.isEmpty() || projectUrl.matches(Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
         buildConfigField("String", "PROJECT_URL", "\"$projectUrl\"")
@@ -64,7 +64,7 @@ dependencies {
     implementation("org.purejava:tweetnacl-java:1.1.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20260719")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

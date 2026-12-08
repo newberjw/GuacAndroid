@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.14 — private security-verification candidate
+
+- Bind notification Disconnect to the exact live session; cancel/reject obsolete actions after replacement or process loss.
+- Preserve 1.0.13 sign-in/layout and 1.0.12 typing controls. Continuous following stays experimental and off by default.
+- Update the test-only JSON parser for its numeric-input advisory; normal APK runtime dependencies are unchanged.
+- Correct Windows APK verification, complete the JavaScript check set in the build helper, and consolidate authentication/privacy/security/build/release documentation.
+- Add wrong-origin redirect, untrusted WebView and obsolete-notification regressions. See [verification and remaining phone checks](docs/RELEASE-VERIFICATION-1.0.14.md).
+
 ## 1.0.13 — private sign-in and adaptive-layout candidate
 
 - Separate server profiles, Cloudflare browser authorization, Guacamole accounts and remote-computer prompts, with concise data-handling explanations.

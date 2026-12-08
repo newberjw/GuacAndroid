@@ -11,7 +11,7 @@ try {
     if($Action -in @('Check','Candidate')){
         Run-Gradle @('assembleDebug','testDebugUnitTest','lintDebug','assembleRelease','lintRelease','releaseDependencyInventory')
         Run-Gradle @('-PtestBuildType=release','testReleaseUnitTest')
-        & node --test tests/input.test.cjs tests/viewport.test.cjs tests/audio.test.cjs tests/progress.test.cjs tests/scroll.test.cjs
+        & node --test @(Get-ChildItem -LiteralPath tests -Filter '*.test.cjs' -File | Sort-Object Name | ForEach-Object FullName)
         if($LASTEXITCODE -ne 0){throw 'JavaScript tests failed'}
     }
     if($Action -eq 'Candidate'){
@@ -20,8 +20,13 @@ try {
         & python tools/verify-apk.py $source
         if($LASTEXITCODE -ne 0){throw 'Artifact checks failed'}
         New-Item -ItemType Directory -Path dist -Force | Out-Null
-        $target='dist/GuacAndroid-1.0.2-unsigned-NOT-FOR-DISTRIBUTION.apk'
-        Copy-Item -LiteralPath $source -Destination $target -Force
+        $config=Get-Content -LiteralPath 'app/build.gradle.kts' -Raw
+        $version=[regex]::Match($config,'(?m)^\s*versionName\s*=\s*"([0-9.]+)"\s*$').Groups[1].Value
+        $code=[regex]::Match($config,'(?m)^\s*versionCode\s*=\s*(\d+)\s*$').Groups[1].Value
+        if(!$version -or !$code){throw 'Cannot identify the declared candidate version'}
+        $target="dist/GuacAndroid-$version-$code-unsigned-NOT-FOR-DISTRIBUTION.apk"
+        if(Test-Path -LiteralPath $target){throw 'Candidate already exists. Preserve it and identify a new output deliberately.'}
+        Copy-Item -LiteralPath $source -Destination $target
         (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash+'  '+(Split-Path $target -Leaf) | Set-Content "$target.sha256"
         Write-Output $target
     }

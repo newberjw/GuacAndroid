@@ -1,11 +1,13 @@
-# Maintenance 1.0.2 — stop before publication
+# Release checklist
 
-- [x] Preserve the working 1.0.1 commit/APK and recoverable Git checkpoint.
-- [x] Keep package and original certificate; raise versionCode 10 to 11.
-- [x] Build signed release; run unit/JavaScript/lint, lifecycle, gesture and VNC challenge regressions.
-- [x] Test a real in-place upgrade preserving existing profiles/settings and decrypting a synthetic saved password.
-- [x] Prepare draft release notes and client-only changes; no server changes.
-- [ ] Owner phone check: same-session Home/lock/return, notifications, scroll feel, and real laptop VNC password prompt.
-- [ ] Explicit owner authorization before push/tag/upload/publication.
+The canonical procedure is [Candidate verification and release process](docs/RELEASE-CANDIDATE-PROCESS.md). Current results belong in [1.0.14 verification](docs/RELEASE-VERIFICATION-1.0.14.md); older candidate notes are historical evidence.
 
-The earlier release preparation's license/metadata and broader stock-server matrix decisions are unchanged by this patch. No public repository or external release history was altered.
+- Verify exact source/history, hosted content, artifact bytes and original signer.
+- Resolve material privacy findings and confirmed critical/high security issues before release.
+- Review/merge only necessary refs within the authorized private workflow; keep repository and board private.
+- Prepare and inspect a draft, checksum, normal APK, notes and generated source archives.
+- Without recorded phone acceptance, publish only an authorized private prerelease.
+- Download the uploaded APK and independently verify hash, size, package, version and signer.
+- Before public visibility, complete phone acceptance, a fresh exact-final audit, historical identity/privacy and licensing decisions, a verified vulnerability-reporting route and explicit owner approval.
+
+No debug/ReleaseCheck artifacts, signing secrets, reports or private recordings are release assets. A private release is not approval to make the repository public.

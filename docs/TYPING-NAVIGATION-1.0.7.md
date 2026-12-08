@@ -16,7 +16,7 @@ A focused failing regression demonstrated that adjacent new glyph ink could frag
 
 ## Evidence and limits
 
-The December 1 18:53 phone recording was reviewed across its full duration, with both existing local audio transcripts. Its magnification improvement and missing sustained following are consistent with the implementation. Video, audio and transcripts remain private and outside this repository.
+Recorded phone feedback showed improved magnification. The caret stopped following during sustained typing, consistent with the implementation.
 
 The untouched 1.0.6 verification APK was first tested in disposable Firefox at fixed 1920×1080 / Fill height. It acquired the opening caret at zero measured center error, then lost it after text/navigation. A new JavaScript regression also failed on the original keyboard-open edge-follow restriction before the repair.
 
@@ -50,4 +50,4 @@ APK SHA-256: `6F8B6B46BA1CA493FE1CB824836CC083534488A65FA12A13421BE1F922E541A4`.
 3. Type, close/reopen the keyboard and rotate. Manual view adjustments should be respected. **Continuous caret centering is not fixed by this candidate.**
 4. If assessing the optional experiment, watch its searching/lost/paused status and stop using it if it follows the wrong pattern. Check modifier combinations, two-thumb right-click, clipboard, background/resume and disconnect-to-Connections.
 
-The managed emulator and five private lab containers were gracefully stopped, with the detached keepalive released and snapshot directories preserved. Sanitized final regression results, upgrade evidence and stack shutdown are recorded in the private dated handoff. The earlier [1.0.6 report](TYPING-FOCUS-1.0.6.md) remains historical evidence.
+The test environment was shut down after validation. See the earlier [1.0.6 report](TYPING-FOCUS-1.0.6.md) for the preceding results.

@@ -15,7 +15,7 @@ On 2 December 2026, GitHub rejected both branch-protection and ruleset queries w
 
 `main` means the current reviewed development baseline, not a promise that experimental features are finished. Use approved release tags and release notes to identify distributed versions. Do not tag old local candidates as public releases retroactively.
 
-An unmerged candidate may contain newer application work than `main`. For an explicitly requested continuation, inspect the live branch/working tree and the latest candidate handoff before creating the next branch; preserve its ancestry and unrelated local changes. Candidate 1.0.13 continues the 1.0.12 typing controls. See the [candidate notes](SIGN-IN-LAYOUT-1.0.13.md), [authentication guide](AUTHENTICATION.md), and [phone approval/publication gates](RELEASE-CANDIDATE-PROCESS.md). A local candidate does not authorize push, merge or publication.
+An unmerged candidate may contain newer application work than `main`. For an explicitly requested continuation, inspect the live branch/working tree and the latest candidate handoff before creating the next branch; preserve its ancestry and unrelated local changes. Candidate 1.0.14 preserves the 1.0.13 sign-in/layout work and 1.0.12 typing controls. See [release verification](RELEASE-VERIFICATION-1.0.14.md), [authentication](AUTHENTICATION.md), and [private/public release gates](RELEASE-CANDIDATE-PROCESS.md). A local candidate does not authorize push, merge or publication.
 
 ## Tasks
 
@@ -33,8 +33,8 @@ Keep the production signing key and protected signing configuration on the owner
 
 This repository contains application source, tests, sanitized documentation, build configuration and third-party notices. The surrounding manager, runtime, emulator data, lab credentials/certificates, recovery archives, private reports, recordings and signed APK collection remain local. A private GitHub repository is not a backup location for secrets.
 
-Do not commit local SDK paths, credentials, signing files, generated caches or desktop recordings. The pre-existing local Gradle daemon configuration is ignored and remains local. Historical authorship remains intact; future commits in this checkout use `newberjw` and `363275839+newberjw@users.noreply.github.com` via project-local Git configuration.
+Do not commit local SDK paths, credentials, signing files, generated caches or desktop recordings. Git ignores the machine-local Gradle daemon configuration. For new commits, configure this checkout with the GitHub-provided noreply address shown in your account's email settings. Check the author address on web-created commits and merges as well.
 
-GitHub Desktop uses the existing `Source` checkout; do not clone over it or add its parent workspace. Desktop includes an adequate Git installation. GitHub CLI authentication is separate and uses the Windows credential store. The private migration report records installed paths and versions. The optional lab helpers depend on the surrounding local manager/runtime and are not fresh-clone CI prerequisites. See [BUILDING](BUILDING.md) for portable source checks and [SIGNING](SIGNING.md) for local production signing.
+Add the existing source checkout to GitHub Desktop. Keep its parent workspace outside the repository. Desktop includes Git, and GitHub CLI authenticates separately. The optional lab helpers require a local manager and runtime. See [BUILDING](BUILDING.md) for portable source checks and [SIGNING](SIGNING.md) for local production signing.
 
 Before making the repository public, approve the license/copyright attribution, review source and history for private material, enable an appropriate private security-reporting channel, verify the build instructions and choose the first public GitHub release deliberately.

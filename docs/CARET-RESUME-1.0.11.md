@@ -97,7 +97,7 @@ Reference and performance runs are separate. An initial reference setup failed, 
 per-pixel Window-property lookup in a terminal observer caused avoidable stalls. These
 invalid/impaired runs remain recorded; the observer was corrected. Pure performance
 runs use no pixel observer. No images, typed text or private credentials are saved by
-these probes. The latest phone recording was silent; no speech was inferred.
+these probes.
 
 ## Validation and delivery
 
@@ -111,11 +111,10 @@ pinch/right-click and viewport regressions passed.
 The normal 1.0.10→1.0.11 upgrade used the original signer and preserved all six preference
 file hashes and readable encrypted credentials. Package dev.guacandroid, code24,
 non-debuggable. Production assets match source and contain no reference/test probes.
-APK: `Builds/GuacAndroid-1.0.11-24-release.apk` in the existing Desktop workspace.
+The candidate APK filename is `GuacAndroid-1.0.11-24-release.apk`.
 SHA256: `AC3D7D3CF0534892430E143FD5E4949D4919AFA20F6696482DC510945556ECFE`.
 Previous APKs and the pre-existing untracked Gradle configuration remain unchanged.
-The managed emulator/lab are stopped, the owned keepalive has exited, and both existing
-snapshot directories remain available.
+The test environment was shut down after validation.
 
 Windows RDP Test was not contacted: the normal emulator has only Upgrade fixture.
 Sign in to the real Guacamole profile inside the normal emulator app, including any

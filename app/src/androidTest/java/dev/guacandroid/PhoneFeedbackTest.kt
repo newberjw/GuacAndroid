@@ -83,6 +83,7 @@ class PhoneFeedbackTest {
             device.pressBack();SystemClock.sleep(500);device.setOrientationLeft();SystemClock.sleep(700);device.setOrientationNatural();SystemClock.sleep(700)
             assertEquals(1,state().getInt("opens"));assertEquals(1,state().getInt("active"))
             device.findObject(By.desc("Session controls")).click();device.findObject(By.text("Keys")).click();post("reset")
+            waitFor("Keys panel attached after rotation"){device.hasObject(By.text("Ctrl"))}
             device.findObject(By.text("Ctrl")).click();waitFor("Ordinary modifier tap"){state().getJSONArray("keys").length()==2}
             assertFalse(device.hasObject(By.text("Held: Ctrl")))
             val cancelledStart=state().getJSONArray("keys").length();val bounds=device.findObject(By.text("Ctrl")).visibleBounds

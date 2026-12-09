@@ -2,7 +2,7 @@
 
 ## 1.0.14 — owner-accepted candidate
 
-The owner reported completed phone verification and accepted the exact code 27 APK on 8 December 2026. The existing tag/APK are unchanged. Promotion of the private prerelease waits for licensing and retained-history privacy resolution; no additional individual phone results are asserted.
+The owner reported completed phone verification and accepted the exact code 27 APK on 8 December 2026. The existing tag/APK are unchanged. Apache-2.0 licensing and public promotion are approved; the known retained historical author-email exposure was explicitly accepted by the owner. No additional individual phone results are asserted.
 
 - Bind notification Disconnect to the exact live session; cancel/reject obsolete actions after replacement or process loss.
 - Preserve 1.0.13 sign-in/layout and 1.0.12 typing controls. Continuous following stays experimental and off by default.

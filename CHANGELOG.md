@@ -1,12 +1,14 @@
 # Changelog
 
-## 1.0.14 — private security-verification candidate
+## 1.0.14 — owner-accepted candidate
+
+The owner reported completed phone verification and accepted the exact code 27 APK on 8 December 2026. The existing tag/APK are unchanged. Apache-2.0 licensing and public promotion are approved; the known retained historical author-email exposure was explicitly accepted by the owner. No additional individual phone results are asserted.
 
 - Bind notification Disconnect to the exact live session; cancel/reject obsolete actions after replacement or process loss.
 - Preserve 1.0.13 sign-in/layout and 1.0.12 typing controls. Continuous following stays experimental and off by default.
 - Update the test-only JSON parser for its numeric-input advisory; normal APK runtime dependencies are unchanged.
 - Correct Windows APK verification, complete the JavaScript check set in the build helper, and consolidate authentication/privacy/security/build/release documentation.
-- Add wrong-origin redirect, untrusted WebView and obsolete-notification regressions. See [verification and remaining phone checks](docs/RELEASE-VERIFICATION-1.0.14.md).
+- Add wrong-origin redirect, untrusted WebView and obsolete-notification regressions. See [verification, acceptance and limitations](docs/RELEASE-VERIFICATION-1.0.14.md).
 
 ## 1.0.13 — private sign-in and adaptive-layout candidate
 

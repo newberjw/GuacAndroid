@@ -14,4 +14,4 @@ The complete **64 resolved runtime coordinates**, artifact checksums and POM lic
 
 Build tools: Gradle 9.6.0 wrapper (Apache-2.0), Android Gradle Plugin 9.4.1 (Apache-2.0), Kotlin Compose compiler 2.2.10 (Apache-2.0). They are not packaged app runtime. JDK and Android SDK are installed separately under their respective terms. Test-only JUnit 4.13.2 (EPL-1.0), Hamcrest (BSD), JSON-java 20250517 (public domain), AndroidX Test (Apache-2.0) and MockWebServer (Apache-2.0) are not packaged in the user APK.
 
-The application uses Android system fonts and original vector artwork, not redistributed proprietary fonts or Apache/RealVNC logos. No copied design asset requiring an additional license was identified. Project license approval remains separate from these upstream obligations.
+The application uses Android system fonts and original vector artwork, not redistributed proprietary fonts or Apache/RealVNC logos. No copied design asset requiring an additional license was identified. The Apache-2.0 grant for original application code does not replace these upstream obligations.
